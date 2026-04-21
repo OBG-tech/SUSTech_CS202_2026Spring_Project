@@ -1,0 +1,20 @@
+# ==========================================
+# Vivado Git Ignore List
+# ==========================================
+*.jou
+*.log
+*.str
+*.dmp
+*.pb
+*.backup.*
+.Xil/
+*.sim/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.gen/
+*.wdb
+*.vcd
+xsim.dir/
+.DS_Store
+Thumbs.db
