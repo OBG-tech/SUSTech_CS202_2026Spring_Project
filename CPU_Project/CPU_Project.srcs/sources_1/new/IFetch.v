@@ -21,17 +21,28 @@
 
 
 module IFetch(
-input clk, rst, branch, zero,
+input clk, rst, branch, zero, rx, write_flag,
 input [31:0] imm,
-output [31:0] inst
+output [31:0] inst,
+output reg load_done
     );
+
     reg [31:0] pc;
-    // imem #( .DATA_WIDTH(32), .ADDR_WIDTH(14), .INIT_FILE("ifetch_test.txt") ) uimem ( 
-    // .clka(clk),
-    // .addra(pc[15:2]),
-    // .douta(inst)
-    //   );
+    reg rst_n;
+    reg [31:0] load_word_count;
+
+    imem uimem ( 
+    .clka(clk),
+    .rst_n(rst_n),
+    .write_flag(write_flag),
+    .rx(rx),
+    .load_done(load_done),
+    .load_word_count(load_word_count),
+    .addra(pc[15:2]),
+    .douta(inst)
+      );
     
+    //todo: use small ALU
     always@(negedge clk, posedge rst) begin
         if(rst)
             pc<= 32'h0;

@@ -1,6 +1,8 @@
 module cpu_top(
     input wire clk,
-    input wire rst
+    input wire rst,
+    input wire rx,
+    output reg tx
     );
 
     logic [31:0] pc_out;
