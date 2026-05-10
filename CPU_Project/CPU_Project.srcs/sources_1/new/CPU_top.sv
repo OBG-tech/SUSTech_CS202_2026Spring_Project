@@ -31,12 +31,12 @@ logic [31:0] write_data;
     assign rs1 = instruction[19:15];
     assign rs2 = instruction[24:20];
     assign funct7 = instruction[31:25];
-PC u_pc(
-    .clk(clk),
-    .rst(rst),
-    .pc_out(pc_out),
-    .pc_in(pc_in)
-    );
+// PC u_pc(
+//     .clk(clk),
+//     .rst(rst),
+//     .pc_out(pc_out),
+//     .pc_in(pc_in)
+//     );
 
 logic [31:0] pc_in_normal;
 logic [31:0] pc_in_branch;
@@ -47,7 +47,7 @@ Add Add1(
     );
     logic [31:0] imm_shifted;
     assign imm_shifted = imm_out << 1; // Shift left by 1 to get the byte offset
-//Question £ºwhat if the highest one is 1?
+//Question ï¿½ï¿½what if the highest one is 1?
 
 Add Add2(
     .in1(pc_out),
