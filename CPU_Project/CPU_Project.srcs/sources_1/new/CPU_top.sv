@@ -3,8 +3,6 @@ module cpu_top(
     input wire rst
     );
 
-    logic [31:0] pc_out;
-    logic [31:0] pc_in;
     logic [31:0] imm_out;
     logic [6:0] opcode; // Assuming a 7-bit opcode for instruction decoding
     logic [31:0] instruction; // Assuming a 32-bit instruction width
@@ -31,36 +29,13 @@ logic [31:0] write_data;
     assign rs1 = instruction[19:15];
     assign rs2 = instruction[24:20];
     assign funct7 = instruction[31:25];
-// PC u_pc(
-//     .clk(clk),
-//     .rst(rst),
-//     .pc_out(pc_out),
-//     .pc_in(pc_in)
-//     );
-
-logic [31:0] pc_in_normal;
-logic [31:0] pc_in_branch;
-Add Add1(
-    .in1(pc_out),
-    .in2(32'd4),
-    .sum(pc_in_normal)
-    );
-    logic [31:0] imm_shifted;
-    assign imm_shifted = imm_out << 1; // Shift left by 1 to get the byte offset
-//Question ��what if the highest one is 1?
-
-Add Add2(
-    .in1(pc_out),
-    .in2(imm_shifted),
-    .sum(pc_in_branch)
-    );
-
-    assign pc_in = (Branch & zero) ? pc_in_branch : pc_in_normal;
-
-
-InstructionMem u_instruction_memory(
-    .address(pc_out),
-    .instruction(instruction)
+IFetch u_ifetch(
+    .clk    (clk),
+    .rst    (rst),
+    .branch (Branch),
+    .zero   (zero),
+    .imm    (imm_out),
+    .inst   (instruction)
     );
 
 
