@@ -1,7 +1,7 @@
 module ALUControl(
     input [1:0] alu_op,
     input [2:0] funct3,
-    input       funct7,    // only Instruction[30]
+    input       funct7,    // Only Instruction[30]
     output reg [3:0] alu_ctrl
 );
     localparam CTRL_AND  = 4'b0000;
