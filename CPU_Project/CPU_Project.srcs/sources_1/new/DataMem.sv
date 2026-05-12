@@ -4,7 +4,7 @@ module DataMem(
     
     // --- Standard CPU Interface ---
     input wire MemWrite,            // Write Enable from the Control Unit
-    input wire [31:0] addr,         // Memory Address from the ALU
+    input wire [31:0] address,         // Memory Address from the ALU
     input wire [31:0] writeData,    // Data to be written (from Register File Read Data 2)
     output wire [31:0] readData,    // Data read out (sent to MUX 6)
     input wire isIOAccess,          // Optional: Determines if the access is for I/O peripherals
@@ -43,7 +43,7 @@ module DataMem(
 
     // 3. Multiplexer (MUX) for Address and Write Enable Selection
     // If Debug is active, use Debug Address; otherwise, use the address calculated by the ALU
-    wire [31:0] final_addr = dmem_dbg_en_sync ? dmem_dbg_addr_sync : addr;
+    wire [31:0] final_addr = dmem_dbg_en_sync ? dmem_dbg_addr_sync : address;
     
     // Write Enable: Debug Write OR (CPU Write AND NOT I/O Access)
     wire final_we = dmem_dbg_en_sync ? dmem_wr_en_sync : (MemWrite && !isIOAccess);

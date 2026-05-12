@@ -1,7 +1,7 @@
 module ALUControl(
     input [1:0] alu_op,
     input [2:0] funct3,
-    input       funct7,    // Only Instruction[30]
+    input       funct7_5,    // Only Instruction[30]
     output reg [3:0] alu_ctrl
 );
     localparam CTRL_AND  = 4'b0000;
@@ -31,7 +31,7 @@ module ALUControl(
                     3'b000: begin
                         // add and sub
                         // for the 30th bit of the instruction: add is 0, sub is 1
-                        if (funct7)
+                        if (funct7_5)
                             alu_ctrl = CTRL_SUB;
                         else
                             alu_ctrl = CTRL_ADD;
@@ -43,7 +43,7 @@ module ALUControl(
                     3'b101: begin
                         // srl and sra
                         // for the 30th bit of the instruction: srl is 0, sra is 1
-                        if (funct7)
+                        if (funct7_5)
                             alu_ctrl = CTRL_SRA;
                         else
                             alu_ctrl = CTRL_SRL;
