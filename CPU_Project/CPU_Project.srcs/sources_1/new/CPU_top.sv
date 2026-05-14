@@ -5,6 +5,7 @@ module cpu_top(
     // Debug: CPU control
     input wire         cpu_halt,
     input wire         cpu_reset,
+    input wire         cpu_step,
 
     // Debug: register read
     input wire  [4:0]  dbg_reg_addr,
@@ -67,6 +68,26 @@ module cpu_top(
     );
 
     // ============================================================
+    // cpu_step synchronizer (CDC: 100MHz -> 25MHz cpu_clk)
+    // 2-FF synchronizer prevents metastability
+    // ============================================================
+    reg cpu_step_sync;
+    always @(negedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            cpu_step_sync <= 1'b0;
+        end else begin
+            cpu_step_sync <= cpu_step;
+        end
+    end
+
+    // ============================================================
+    // cpu_step gating: prevent state changes when CPU is frozen
+    // Uses synchronized cpu_step to avoid setup/hold violations
+    // ============================================================
+    wire gated_RegWrite = RegWrite & cpu_step_sync;
+    wire gated_MemWrite = MemWrite & cpu_step_sync;
+
+    // ============================================================
     // Immediate generator
     // ============================================================
     wire [31:0] imm_out;
@@ -85,7 +106,7 @@ module cpu_top(
     Register u_register(
         .clk          (clk),
         .rst_n        (internal_rst_n),
-        .RegWrite     (RegWrite),
+        .RegWrite     (gated_RegWrite),
         .rs1          (rs1),
         .rs2          (rs2),
         .rd           (rd),
@@ -119,14 +140,10 @@ module cpu_top(
     );
 
     ALU u_alu(
-<<<<<<< HEAD
         .a        (alu_in1),
-=======
-        .a        (reg_out1),
->>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
         .b        (alu_in2),
         .alu_ctrl (alu_ctrl),
-        .res      (alu_result),
+        .result   (alu_result),
         .zero     (zero)
     );
 
@@ -149,18 +166,20 @@ module cpu_top(
     // ============================================================
     // PC select logic
     // ============================================================
-    // 00 = PC+4, 01 = PC+imm (branch/JAL), 10 = JALR target
     wire [1:0] pc_sel;
-    assign pc_sel = Jump                    ? 2'b01 :  // JAL: PC + imm
-                    JumpReg                 ? 2'b10 :  // JALR: rs1 + imm
-                    (Branch && branch_taken) ? 2'b01 : // Branch taken: PC + imm
-                    2'b00;                              // Default: PC + 4
+    assign pc_sel = Jump                     ? 2'b01 :  // JAL: PC + imm
+                    JumpReg                  ? 2'b10 :  // JALR: rs1 + imm
+                    (Branch && branch_taken)  ? 2'b01 : // Branch taken
+                    2'b00;                               // Default: PC + 4
 
-    // JALR target = rs1 + imm (computed by ALU since ALUSrc=1, ALUOp=00→ADD)
+    // JALR target = rs1 + imm (ALU: ALUSrc=1, ALUOp=00 -> ADD)
     wire [31:0] jalr_target = alu_result;
 
     // ============================================================
     // IFetch (PC + IMem)
+    // Pass ~cpu_step as cpu_halt to IFetch
+    // cpu_step=1 -> cpu_halt=0 -> PC updates
+    // cpu_step=0 -> cpu_halt=1 -> PC frozen
     // ============================================================
     IFetch u_ifetch(
         .clk           (clk),
@@ -171,7 +190,7 @@ module cpu_top(
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
-        .cpu_halt      (cpu_halt),
+        .cpu_halt      (~cpu_step_sync),
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
@@ -189,7 +208,7 @@ module cpu_top(
     DataMem u_data_memory(
         .clk           (clk),
         .rst_n         (internal_rst_n),
-        .MemWrite      (MemWrite),
+        .MemWrite      (gated_MemWrite),
         .addr          (alu_result),
         .writeData     (reg_out2),
         .readData      (mem_read_data),

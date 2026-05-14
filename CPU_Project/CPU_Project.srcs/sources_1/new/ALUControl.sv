@@ -1,12 +1,8 @@
 module ALUControl(
     input [1:0] alu_op,
     input [2:0] funct3,
-<<<<<<< HEAD
     input       funct7_5,   // Instruction[30]
     input       opcode_5,   // Instruction[5]: 1=R-type, 0=I-type
-=======
-    input       funct7_5,    // Only Instruction[30]
->>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
     output reg [3:0] alu_ctrl
 );
     localparam CTRL_AND  = 4'b0000;
