@@ -62,7 +62,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. 修改记录
 
-修改完代码后，必须在项目根目录的 `MODIFY.md` 中用中文记录本次修改的代码以及代码的作用。markdown文件或latex报告一类的非代码文件不受限制。
+修改完代码后，必须在项目根目录的 `MODIFY.md` 中用中文记录本次修改的代码以及代码的作用。markdown文件或latex报告一类的非代码文件不受限制。在修改的源代码中，在必要的地方添加代码注释，该注释不需要是书面正式形式。
 
 ---
 

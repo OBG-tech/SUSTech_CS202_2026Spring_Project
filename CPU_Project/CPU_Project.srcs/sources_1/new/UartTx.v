@@ -9,12 +9,12 @@ module UartTx #(
     parameter CLK_FREQ = 100_000_000,
     parameter BAUD     = 115200
 )(
-    input       clk,
-    input       rst_n,
-    input [7:0] tx_data,
-    input       tx_start,
-    output reg        tx_busy,
-    output reg        tx_pin
+    input       clk,       // UART 发送模块工作时钟
+    input       rst_n,     // 低电平有效复位信号
+    input [7:0] tx_data,   // 待发送的 8 位并行数据
+    input       tx_start,  // 发送启动脉冲
+    output reg        tx_busy,   // UART 正在发送标志
+    output reg        tx_pin     // UART 串行发送引脚
 );
 
     localparam CLKS_PER_BIT = CLK_FREQ / BAUD;

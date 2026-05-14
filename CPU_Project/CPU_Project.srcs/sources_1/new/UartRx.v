@@ -9,11 +9,11 @@ module UartRx #(
     parameter CLK_FREQ = 100_000_000,
     parameter BAUD     = 115200
 )(
-    input       clk,
-    input       rst_n,
-    input       rx_pin,
-    output reg  [7:0] rx_data,
-    output reg        rx_valid
+    input       clk,       // UART 接收模块工作时钟
+    input       rst_n,     // 低电平有效复位信号
+    input       rx_pin,    // UART 串行接收引脚
+    output reg  [7:0] rx_data,  // 接收到的 8 位并行数据
+    output reg        rx_valid  // 接收数据有效脉冲
 );
 
     localparam CLKS_PER_BIT = CLK_FREQ / BAUD;
