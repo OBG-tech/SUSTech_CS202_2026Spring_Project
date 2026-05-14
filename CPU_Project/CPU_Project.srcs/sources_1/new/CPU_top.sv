@@ -119,11 +119,7 @@ module cpu_top(
     );
 
     ALU u_alu(
-<<<<<<< HEAD
         .a        (alu_in1),
-=======
-        .a        (reg_out1),
->>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
         .b        (alu_in2),
         .alu_ctrl (alu_ctrl),
         .res      (alu_result),
