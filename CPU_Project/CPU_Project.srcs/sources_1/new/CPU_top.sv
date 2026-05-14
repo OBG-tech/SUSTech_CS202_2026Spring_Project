@@ -42,8 +42,8 @@ IFetch u_ifetch(
 
 
 ImmGen u_imm_gen(
-    .instruction(instruction),
-    .imm_out(imm_out)
+    .inst(instruction),
+    .imm(imm_out)
     );
 
 Register u_register(
@@ -66,8 +66,8 @@ Register u_register(
     );
 
     ALU u_alu(
-        .in1      (reg_out1),
-        .in2      (alu_in2),
+        .a        (reg_out1),
+        .b        (alu_in2),
         .alu_ctrl (alu_ctrl),
         .result   (alu_result),
         .zero     (zero)
