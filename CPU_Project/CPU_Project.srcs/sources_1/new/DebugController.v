@@ -86,7 +86,7 @@ module DebugController (
     reg [2:0]  resp_idx;         // current send byte index
     reg [7:0]  resp_buf [0:4];   // response buffer
 
-    // Memory read wait counter (cross clock domain: 100MHz â†’ 25MHz uram)
+    // Memory read wait counter (cross clock domain: 100MHz ¡ú 25MHz uram)
     // uram at 25MHz needs 1 cycle to output data = 4 cycles at 100MHz
     // Write needs signal stable for at least one full 25MHz rising edge, use 20 cycles for margin
     localparam MEM_WAIT_CYCLES = 5'd20;
