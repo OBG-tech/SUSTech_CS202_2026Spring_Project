@@ -62,6 +62,127 @@ PC / Host / CLI / Verification Script
 +------------------------------------------------+
 ```
 
+### 1.1 完整 CPU 架构与关键连接
+
+完整架构中，CPU 不是孤立运行的计算核心，而是由 UART debug 通路驱动和观测的可验证 CPU。数据流、控制流和 debug 流应按下面的方式连接：
+
+```text
+PC / CLI / Verification Script
+    |
+    | FPGA pins: clk, rst_n, rx_pin, tx_pin
+    v
++--------------------------------------------------------------------------------+
+| TopDebug                                                                       |
+|                                                                                |
+| External inputs : clk, rst_n, rx_pin                                           |
+| External output : tx_pin                                                       |
+|                                                                                |
+|  clk,rst_n,rx_pin                                                              |
+|        |                                                                       |
+|        v                                                                       |
+|  +-------------+   rx_data/rx_valid    +-----------------+   tx_data/start     |
+|  | UartRx      | --------------------> | DebugController | ----------------+   |
+|  +-------------+                       +--------+--------+                 |   |
+|                                            ^     |                         v   |
+|                                            |     | tx_busy       +--------+    |
+|                                            |     +------------> | UartTx |     |
+|                                            |                  +----+---+       |
+|                                            |                       |           |
+|                                            +-----------------------+           |
+|                                                               tx_pin           |
+|                                                                                |
+|  +----------------+                                                            |
+|  | Clock Divider  |  clk -> cpu_clk                                            |
+|  +--------+-------+                                                            |
+|           |                                                                    |
+|           v                                                                    |
+|  +-------------------------------------------------------------------------+   |
+|  | CPU Top                                                                 |   |
+|  |                                                                         |   |
+|  | DebugController -> CPU:                                                 |   |
+|  |   cpu_halt, cpu_step, cpu_reset                                         |   |
+|  |   dbg_reg_addr              <- dbg_reg_data                             |   |
+|  |   inst_dbg_en, inst_wr_en, inst_dbg_addr, inst_wr_data <- inst_rd_data  |   |
+|  |   dmem_dbg_en, dmem_wr_en, dmem_dbg_addr, dmem_wr_data <- dmem_rd_data  |   |
+|  |   dbg_pc -> DebugController                                             |   |
+|  |                                                                         |   |
+|  | +---------+  instruction  +---------+  reg/imm/ctrl  +---------------+  |   |
+|  | | IFetch  | ------------> | Decoder | -------------> | Execute / ALU |  |   |
+|  | | PC/IMem |               | RegFile |                +-------+-------+  |   |
+|  | +----+----+               +----+----+                        |          |   |
+|  |      ^                         ^                             v          |   |
+|  |      | inst debug              | reg debug             +---------------+|   |
+|  |      |                         |                       | DataMemory   ||   |
+|  |      |                         |                       | DMem         ||   |
+|  |      |                         |                       +-------+-------+|   |
+|  |      |                         |                               |        |   |
+|  |      |                         | mem_read_data                 v        |   |
+|  |      |                         |                       +---------------+|   |
+|  |      |                         +---------------------- | WriteBack     ||   |
+|  |      |                                                 +-------+-------+|   |
+|  |      |                                                         |        |   |
+|  |      +------------------------- write_data / rd / RegWrite ----+        |   |
+|  +-------------------------------------------------------------------------+   |
++--------------------------------------------------------------------------------+
+```
+
+关键连接如下：
+
+| 连接位置 | 输入 | 输出 | 作用 |
+|---|---|---|---|
+| Host/CLI -> TopDebug | `clk`, `rst_n`, `rx_pin` | `tx_pin` | FPGA 顶层对外连接时钟、复位和 UART 引脚 |
+| TopDebug -> UartRx | `clk`, `rst_n`, `rx_pin` | `rx_data[7:0]`, `rx_valid` | 把串口 bit 流恢复为命令字节 |
+| TopDebug -> UartTx | `clk`, `rst_n`, `tx_data[7:0]`, `tx_start` | `tx_pin`, `tx_busy` | 把返回字节重新编码为串口 bit 流 |
+| TopDebug -> CPU Top | `cpu_clk`, `rst_n`, `cpu_halt`, `cpu_step`, `cpu_reset`, IMem/DMem/Register debug 信号 | `dbg_pc`, `dbg_reg_data`, `inst_rd_data`, `dmem_rd_data` | 汇集 UART debug 控制信号并连接到 CPU 内部 debug 接口 |
+| DebugController -> UartTx | `tx_busy` | `tx_data[7:0]`, `tx_start` | 将 ACK、PONG 或 32-bit 数据返回上位机 |
+| DebugController -> CPU 控制 | UART 命令 `reset/run/halt/step` | `cpu_halt`, `cpu_step`, `cpu_reset` | 控制 CPU 暂停、运行、单步和软复位 |
+| DebugController -> Register File | `dbg_reg_addr[4:0]` | `dbg_reg_data[31:0]` | 读取指定通用寄存器，通常由 Decoder/Register File 暴露 |
+| DebugController -> IFetch/IMem | `inst_dbg_en`, `inst_wr_en`, `inst_dbg_addr[31:0]`, `inst_wr_data[31:0]` | `inst_rd_data[31:0]` | 通过 debug 地址读写指令存储器，用于加载和检查程序 |
+| DebugController -> DataMemory/DMem | `dmem_dbg_en`, `dmem_wr_en`, `dmem_dbg_addr[31:0]`, `dmem_wr_data[31:0]` | `dmem_rd_data[31:0]` | 通过 debug 地址读写数据存储器，用于检查程序结果 |
+| IFetch -> DebugController | `pc` 内部寄存器 | `dbg_pc[31:0]` | 返回当前 PC |
+| IFetch -> Decoder | `pc`, `branch`, `zero`, `imm`, `cpu_halt` | `instruction[31:0]`, `dbg_pc` | 正常运行时按 PC 取指；暂停时保持 PC |
+| Decoder -> Execute | `instruction[31:0]`, `write_data`, `RegWrite` | `reg_out1`, `reg_out2`, `imm`, `ALUOp`, `ALUSrc`, `MemRead`, `MemWrite`, `MemtoReg`, `Branch` | 指令译码、寄存器读取、立即数生成和控制信号生成 |
+| Execute -> DataMemory | `reg_out1`, `reg_out2/imm`, `ALUOp` | `alu_result`, `zero`, `branch_target` | 执行 ALU 运算、访存地址计算和分支条件判断 |
+| DataMemory -> WriteBack | `alu_result`, `reg_out2`, `MemRead`, `MemWrite`, debug DMem 信号 | `mem_read_data`, `dmem_rd_data` | 正常 load/store 或 debug DMem 读写 |
+| WriteBack -> Register File | `alu_result`, `mem_read_data`, `MemtoReg`, `rd`, `RegWrite` | `write_data` | 选择 ALU 或内存结果写回寄存器 |
+
+因此完整 CPU 顶层建议至少暴露下面这些接口，用于被 `TopDebug` 连接：
+
+```verilog
+module cpu_top (
+    input         clk,
+    input         rst_n,
+
+    // CPU control from DebugController
+    input         cpu_halt,
+    input         cpu_step,
+    input         cpu_reset,
+
+    // Register debug read
+    input  [4:0]  dbg_reg_addr,
+    output [31:0] dbg_reg_data,
+
+    // Instruction memory debug access
+    input         inst_dbg_en,
+    input         inst_wr_en,
+    input  [31:0] inst_dbg_addr,
+    input  [31:0] inst_wr_data,
+    output [31:0] inst_rd_data,
+
+    // Data memory debug access
+    input         dmem_dbg_en,
+    input         dmem_wr_en,
+    input  [31:0] dmem_dbg_addr,
+    input  [31:0] dmem_wr_data,
+    output [31:0] dmem_rd_data,
+
+    // PC debug read
+    output [31:0] dbg_pc
+);
+```
+
+在 CPU 内部，`cpu_step` 应作为 CPU 时钟使能或流水/PC 更新使能参与控制：连续运行时保持有效；暂停时无效；单步时只在足够覆盖一个 CPU 时钟周期的窗口内有效。`cpu_halt` 主要用于保持 PC 和流水状态，`cpu_reset` 用于让 debug 命令触发 CPU 内部状态复位。
+
 ---
 
 ## 2. 分层说明

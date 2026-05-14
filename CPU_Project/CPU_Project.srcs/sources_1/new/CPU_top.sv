@@ -24,8 +24,42 @@ module cpu_top(
     input wire  [31:0] dmem_wr_data,
     output wire [31:0] dmem_rd_data,
 
+<<<<<<< HEAD
     // Debug: PC
     output wire [31:0] dbg_pc
+=======
+    assign opcode = instruction[6:0];
+    assign rd = instruction[11:7];
+    assign funct3 = instruction[14:12];
+    assign rs1 = instruction[19:15];
+    assign rs2 = instruction[24:20];
+    assign funct7 = instruction[31:25];
+IFetch u_ifetch(
+    .clk    (clk),
+    .rst    (rst),
+    .branch (Branch),
+    .zero   (zero),
+    .imm    (imm_out),
+    .inst   (instruction)
+    );
+
+
+ImmGen u_imm_gen(
+    .inst(instruction),
+    .imm(imm_out)
+    );
+
+Register u_register(
+    .clk        (clk),
+    .rst        (rst),
+    .RegWrite   (RegWrite),
+    .rs1        (rs1),
+    .rs2        (rs2),
+    .rd         (rd),
+    .write_data (write_data),
+    .reg_out1   (reg_out1),
+    .reg_out2   (reg_out2)
+>>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
 );
 
     // ============================================================
@@ -119,7 +153,11 @@ module cpu_top(
     );
 
     ALU u_alu(
+<<<<<<< HEAD
         .a        (alu_in1),
+=======
+        .a        (reg_out1),
+>>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
         .b        (alu_in2),
         .alu_ctrl (alu_ctrl),
         .res      (alu_result),
