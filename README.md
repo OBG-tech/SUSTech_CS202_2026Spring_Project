@@ -200,7 +200,7 @@ module cpu_top (
 |---|---|---|
 | 上位机层 | CLI / Python Verification Script | 发送 UART 命令、加载程序、控制 CPU、读取结果 |
 | UART Debug 层 | UartRx / UartTx / DebugController | 解析 UART 命令，生成 CPU debug 信号 |
-| FPGA 顶层层 | TopDebug / Clock Divider / CPU Top | 连接外部引脚、时钟、UART 和 CPU |
+| FPGA 顶层 | TopDebug / Clock Divider / CPU Top | 连接外部引脚、时钟、UART 和 CPU |
 | CPU 内部层 | IFetch / Decoder / Execute / DataMemory / WriteBack | 执行 RISC-V 程序，并提供 debug 访问接口 |
 
 ---

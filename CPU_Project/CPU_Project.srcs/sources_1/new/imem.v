@@ -3,13 +3,13 @@ module imem #(
     parameter INIT_FILE = "inst.txt"
 )(
     input         clk,
-    input         rst,
+    input         rst_n,
 
-    // CPU fetch
+    // CPU fetch (async/combinational read)
     input  [31:0] pc_addr,
-    output reg [31:0] inst,
+    output [31:0] inst,
 
-    // Debug access
+    // Debug access (sync read/write)
     input         inst_dbg_en,
     input         inst_wr_en,
     input  [31:0] inst_dbg_addr,
@@ -17,8 +17,7 @@ module imem #(
     output reg [31:0] inst_rd_data
 );
 
-    // Force synthesis to BRAM
-    (* ram_style = "block" *) reg [31:0] mem [0:DEPTH-1];
+    reg [31:0] mem [0:DEPTH-1];
 
     wire [31:0] cpu_word_addr;
     wire [31:0] dbg_word_addr;
@@ -27,23 +26,23 @@ module imem #(
     assign dbg_word_addr = inst_dbg_addr[31:2];
 
     initial begin
-        if (INIT_FILE != "") begin
-            $readmemh(INIT_FILE, mem);
+       if (INIT_FILE != "") begin
+           $readmemh(INIT_FILE, mem);
         end
     end
 
+    // CPU: combinational (async) read single-cycle friendly
+    assign inst = mem[cpu_word_addr];
+
+    // Debug: synchronous read/write
     always @(posedge clk) begin
         if (inst_dbg_en) begin
-            // Debug mode
             if (inst_wr_en) begin
                 mem[dbg_word_addr] <= inst_wr_data;
             end
-
             inst_rd_data <= mem[dbg_word_addr];
-        end else begin
-            // CPU normal fetch mode
-            inst <= mem[cpu_word_addr];
         end
     end
 
 endmodule
+

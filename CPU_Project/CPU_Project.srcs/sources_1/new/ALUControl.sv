@@ -1,7 +1,12 @@
 module ALUControl(
     input [1:0] alu_op,
     input [2:0] funct3,
+<<<<<<< HEAD
+    input       funct7_5,   // Instruction[30]
+    input       opcode_5,   // Instruction[5]: 1=R-type, 0=I-type
+=======
     input       funct7_5,    // Only Instruction[30]
+>>>>>>> eb75b6e0a65df6b0ae3b93e34cadb36f36d53f2c
     output reg [3:0] alu_ctrl
 );
     localparam CTRL_AND  = 4'b0000;
@@ -13,53 +18,40 @@ module ALUControl(
     localparam CTRL_SUB  = 4'b0110;
     localparam CTRL_SLT  = 4'b0111;
     localparam CTRL_SRA  = 4'b1000;
+    localparam CTRL_SLTU = 4'b1001;
 
     always @(*) begin
         case(alu_op)
-            // Load / Store
-            // Using addition to calculate effective address: base + offset
+            // Load / Store / JALR / AUIPC -> ADD
             2'b00: alu_ctrl = CTRL_ADD;
 
-            // Branch (beq, bne)
-            // Using subtraction to compare: if (a - b) == 0 then beq, else bne
+            // Branch -> SUB (for zero flag, though branch logic is separate)
             2'b01: alu_ctrl = CTRL_SUB;
 
-            // R-Type (add, sub, and, or)
-            // need funct3 and funct7 to determine the exact operation
+            // R-Type and I-Type ALU
             2'b10: begin
                 case (funct3)
                     3'b000: begin
-                        // add and sub
-                        // for the 30th bit of the instruction: add is 0, sub is 1
-                        if (funct7_5)
+                        // R-type: ADD(funct7_5=0) / SUB(funct7_5=1)
+                        // I-type (ADDI): always ADD (ignore funct7_5)
+                        if (opcode_5 && funct7_5)
                             alu_ctrl = CTRL_SUB;
                         else
                             alu_ctrl = CTRL_ADD;
                     end
-                    3'b111: alu_ctrl = CTRL_AND; // and
-                    3'b110: alu_ctrl = CTRL_OR;  // or
-                    3'b100: alu_ctrl = CTRL_XOR; // xor
-                    3'b001: alu_ctrl = CTRL_SLL; // sll
+                    3'b001: alu_ctrl = CTRL_SLL;  // SLL / SLLI
+                    3'b010: alu_ctrl = CTRL_SLT;  // SLT / SLTI
+                    3'b011: alu_ctrl = CTRL_SLTU; // SLTU / SLTIU
+                    3'b100: alu_ctrl = CTRL_XOR;  // XOR / XORI
                     3'b101: begin
-                        // srl and sra
-                        // for the 30th bit of the instruction: srl is 0, sra is 1
+                        // SRL/SRLI (funct7_5=0) / SRA/SRAI (funct7_5=1)
                         if (funct7_5)
                             alu_ctrl = CTRL_SRA;
                         else
                             alu_ctrl = CTRL_SRL;
                     end
-                    3'b010: alu_ctrl = CTRL_SLT; // slt
-                    default: alu_ctrl = CTRL_ADD;
-                endcase
-            end
-
-            // I-Type (addi, andi)
-            2'b11: begin
-                case (funct3)
-                    3'b000: alu_ctrl = CTRL_ADD; // addi
-                    3'b111: alu_ctrl = CTRL_AND; // andi
-                    3'b110: alu_ctrl = CTRL_OR;  // ori
-                    3'b010: alu_ctrl = CTRL_SLT; // slti
+                    3'b110: alu_ctrl = CTRL_OR;   // OR / ORI
+                    3'b111: alu_ctrl = CTRL_AND;  // AND / ANDI
                     default: alu_ctrl = CTRL_ADD;
                 endcase
             end

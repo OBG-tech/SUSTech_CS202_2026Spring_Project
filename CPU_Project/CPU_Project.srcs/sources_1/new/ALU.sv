@@ -19,6 +19,7 @@ module ALU(
             4'b0110: result = a - b;           // SUB
             4'b0111: result = ($signed(a) < $signed(b)) ? 32'b1 : 32'b0; // SLT
             4'b1000: result = ($signed(a) >>> b[4:0]); // SRA
+            4'b1001: result = (a < b) ? 32'b1 : 32'b0; // SLTU
             default: result = 32'b0;
         endcase
     end
