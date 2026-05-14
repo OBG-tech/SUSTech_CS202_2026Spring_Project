@@ -64,7 +64,12 @@ PC / Host / CLI / Verification Script
 
 ### 1.1 完整 CPU 架构与关键连接
 
-完整架构中，CPU 不是孤立运行的计算核心，而是由 UART debug 通路驱动和观测的可验证 CPU。数据流、控制流和 debug 流应按下面的方式连接：
+完整架构中，CPU 不是孤立运行的计算核心，而是由 UART debug 通路驱动和观测的可验证 CPU。`TopDebug`
+是 FPGA 对外的顶层封装，内部需要同时实例化 `UartRx`、`UartTx`、`DebugController`、`Clock Divider`
+和 `CPU Top`。其中 `DebugController` 是 UART debug 通路的控制核心：它接收 `UartRx` 输出的命令字节，
+产生 CPU 运行控制、寄存器读取、IMem/DMem debug 访问等信号，并通过 `UartTx` 返回 ACK、PONG 或读出的数据。
+
+数据流、控制流和 debug 流应按下面的方式连接：
 
 ```text
 PC / CLI / Verification Script
@@ -76,6 +81,7 @@ PC / CLI / Verification Script
 |                                                                                |
 | External inputs : clk, rst_n, rx_pin                                           |
 | External output : tx_pin                                                       |
+| Internal modules: UartRx, UartTx, DebugController, Clock Divider, CPU Top      |
 |                                                                                |
 |  clk,rst_n,rx_pin                                                              |
 |        |                                                                       |
@@ -112,8 +118,8 @@ PC / CLI / Verification Script
 |  | +----+----+               +----+----+                        |          |   |
 |  |      ^                         ^                             v          |   |
 |  |      | inst debug              | reg debug             +---------------+|   |
-|  |      |                         |                       | DataMemory   ||   |
-|  |      |                         |                       | DMem         ||   |
+|  |      |                         |                       | DataMemory    ||   |
+|  |      |                         |                       | DMem          ||   |
 |  |      |                         |                       +-------+-------+|   |
 |  |      |                         |                               |        |   |
 |  |      |                         | mem_read_data                 v        |   |
@@ -131,9 +137,10 @@ PC / CLI / Verification Script
 | 连接位置 | 输入 | 输出 | 作用 |
 |---|---|---|---|
 | Host/CLI -> TopDebug | `clk`, `rst_n`, `rx_pin` | `tx_pin` | FPGA 顶层对外连接时钟、复位和 UART 引脚 |
+| TopDebug 内部 | `UartRx`, `UartTx`, `DebugController`, `Clock Divider`, `CPU Top` | UART 字节流、debug/control 信号、CPU 返回数据 | 顶层必须例化这些模块并完成互连 |
 | TopDebug -> UartRx | `clk`, `rst_n`, `rx_pin` | `rx_data[7:0]`, `rx_valid` | 把串口 bit 流恢复为命令字节 |
 | TopDebug -> UartTx | `clk`, `rst_n`, `tx_data[7:0]`, `tx_start` | `tx_pin`, `tx_busy` | 把返回字节重新编码为串口 bit 流 |
-| TopDebug -> CPU Top | `cpu_clk`, `rst_n`, `cpu_halt`, `cpu_step`, `cpu_reset`, IMem/DMem/Register debug 信号 | `dbg_pc`, `dbg_reg_data`, `inst_rd_data`, `dmem_rd_data` | 汇集 UART debug 控制信号并连接到 CPU 内部 debug 接口 |
+| TopDebug -> CPU Top | `cpu_clk`, `rst_n`, `cpu_halt`, `cpu_step`, `cpu_reset`, IMem/DMem/Register debug 信号 | `dbg_pc`, `dbg_reg_data`, `inst_rd_data`, `dmem_rd_data` | 把 `DebugController` 产生的控制/debug 信号连接到 CPU 内部 debug 接口 |
 | DebugController -> UartTx | `tx_busy` | `tx_data[7:0]`, `tx_start` | 将 ACK、PONG 或 32-bit 数据返回上位机 |
 | DebugController -> CPU 控制 | UART 命令 `reset/run/halt/step` | `cpu_halt`, `cpu_step`, `cpu_reset` | 控制 CPU 暂停、运行、单步和软复位 |
 | DebugController -> Register File | `dbg_reg_addr[4:0]` | `dbg_reg_data[31:0]` | 读取指定通用寄存器，通常由 Decoder/Register File 暴露 |
@@ -150,34 +157,34 @@ PC / CLI / Verification Script
 
 ```verilog
 module cpu_top (
-    input         clk,
-    input         rst_n,
+    input         clk,           // CPU 工作时钟
+    input         rst_n,         // CPU 低电平有效复位信号
 
     // CPU control from DebugController
-    input         cpu_halt,
-    input         cpu_step,
-    input         cpu_reset,
+    input         cpu_halt,      // 暂停 CPU 执行，保持 PC 和内部状态
+    input         cpu_step,      // 单步执行使能，用于让 CPU 前进一步
+    input         cpu_reset,     // DebugController 触发的 CPU 内部复位信号
 
     // Register debug read
-    input  [4:0]  dbg_reg_addr,
-    output [31:0] dbg_reg_data,
+    input  [4:0]  dbg_reg_addr,  // debug 读取的寄存器地址
+    output [31:0] dbg_reg_data,  // debug 读出的寄存器数据
 
     // Instruction memory debug access
-    input         inst_dbg_en,
-    input         inst_wr_en,
-    input  [31:0] inst_dbg_addr,
-    input  [31:0] inst_wr_data,
-    output [31:0] inst_rd_data,
+    input         inst_dbg_en,   // 指令存储器 debug 访问使能
+    input         inst_wr_en,    // 指令存储器 debug 写使能
+    input  [31:0] inst_dbg_addr, // 指令存储器 debug 访问地址
+    input  [31:0] inst_wr_data,  // 写入指令存储器的 debug 数据
+    output [31:0] inst_rd_data,  // 从指令存储器读出的 debug 数据
 
     // Data memory debug access
-    input         dmem_dbg_en,
-    input         dmem_wr_en,
-    input  [31:0] dmem_dbg_addr,
-    input  [31:0] dmem_wr_data,
-    output [31:0] dmem_rd_data,
+    input         dmem_dbg_en,   // 数据存储器 debug 访问使能
+    input         dmem_wr_en,    // 数据存储器 debug 写使能
+    input  [31:0] dmem_dbg_addr, // 数据存储器 debug 访问地址
+    input  [31:0] dmem_wr_data,  // 写入数据存储器的 debug 数据
+    output [31:0] dmem_rd_data,  // 从数据存储器读出的 debug 数据
 
     // PC debug read
-    output [31:0] dbg_pc
+    output [31:0] dbg_pc         // debug 读出的当前 PC 值
 );
 ```
 

@@ -18,3 +18,5 @@
 xsim.dir/
 .DS_Store
 Thumbs.db
+
+.vscode/
