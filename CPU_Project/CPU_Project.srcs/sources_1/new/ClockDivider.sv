@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 // fnew=4 for origin clk=100mhz
-module clk_div(input clk,rst_n,output reg clk_out);
+module ClockDivider(input clk,rst_n,output reg clk_out);
     parameter period = 4;
     reg [3:0] cnt;
     
