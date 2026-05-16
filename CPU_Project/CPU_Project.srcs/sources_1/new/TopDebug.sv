@@ -2,10 +2,22 @@
 
 module TopDebug(
     input  clk,       // 100MHz System Clock
-    input  rst_n,     // Hardware Reset Button (Active Low)
+    input  rst_n_bottom,     // Hardware Reset Button (Active Low)
     input  uart_rx,
+    input  ps2_clk,
+    input  ps2_data,
+
+    output wire [3:0] vga_red,
+    output wire [3:0] vga_green,
+    output wire [3:0] vga_blue,
+    output vga_hsync,
+    output vga_vsync,
     output uart_tx
 );
+
+    wire rst_n;
+
+    assign rst_n = rst_n_bottom;
 
     // 1. Clock Divider (100MHz -> 25MHz)
     wire cpu_clk;
@@ -34,6 +46,12 @@ module TopDebug(
     wire [31:0] dmem_wr_data;
     wire [31:0] dmem_rd_data;
     wire [31:0] dbg_pc;
+    wire [7:0]  scan_code;
+    wire        scan_ready;
+    wire [7:0]  ascii_char;
+    wire [7:0]  vga_chars [0:0];
+
+    assign vga_chars[0] = ascii_char;
 
     // 3. UART Debug Module (Runs at 100MHz)
     UartDebugModule u_uart_debug (
@@ -68,7 +86,7 @@ module TopDebug(
     cpu_top u_cpu (
         .clk           (cpu_clk),
         .rst_n         (rst_n),
-        
+
         .cpu_halt      (cpu_halt),
         .cpu_step      (cpu_step),
         .cpu_reset     (cpu_reset),
@@ -89,6 +107,37 @@ module TopDebug(
         .dmem_rd_data  (dmem_rd_data),
 
         .dbg_pc        (dbg_pc)
+    );
+
+    // 5. VGA Controller (Runs at 25MHz)
+    vga_640x480 u_vga (
+        .vga_clk         (cpu_clk),
+        .rst_n           (rst_n),
+        .char_ascii_code (vga_chars),
+        .vga_red         (vga_red),
+        .vga_green       (vga_green),
+        .vga_blue        (vga_blue),
+        .vga_hsync       (vga_hsync),
+        .vga_vsync       (vga_vsync)
+    );
+
+    // 6. Keyboard
+    ps2_keyboard u_keyboard (
+        .clk        (clk),
+        .rst_n      (rst_n),
+        .ps2_clk    (ps2_clk),
+        .ps2_data   (ps2_data),
+        .scan_code  (scan_code),
+        .scan_ready (scan_ready)
+    );
+
+    scan_to_ascii u_scan_to_ascii (
+        .clk         (clk),
+        .rst_n       (rst_n),
+        .scan_code   (scan_code),
+        .scan_ready  (scan_ready),
+        .ascii_code  (ascii_char),
+        .ascii_valid ()
     );
 
 endmodule
