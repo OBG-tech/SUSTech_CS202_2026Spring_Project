@@ -41,7 +41,7 @@ module UartDebugModule(
     // 1. UART Receiver
     UartRx #(
         .CLK_FREQ(100000000),
-        .BAUD_RATE(115200)
+        .BAUD(115200)
     ) u_rx (
         .clk      (clk),
         .rst_n    (rst_n),

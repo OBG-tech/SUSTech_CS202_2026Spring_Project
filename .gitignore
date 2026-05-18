@@ -13,6 +13,7 @@
 *.hw/
 *.ip_user_files/
 *.gen/
+*.runs/
 *.wdb
 *.vcd
 xsim.dir/

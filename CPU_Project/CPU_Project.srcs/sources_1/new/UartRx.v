@@ -10,9 +10,9 @@ module UartRx #(
     parameter BAUD     = 115200
 )(
     input       clk,       // UART 接收模块工作时钟
-    input       rst_n,     // 低电平有效复位信号
+    input       rst_n,     // 低电平有效复位信�?
     input       rx_pin,    // UART 串行接收引脚
-    output reg  [7:0] rx_data,  // 接收到的 8 位并行数据
+    output reg  [7:0] rx_data,  // 接收到的 8 位并行数�?
     output reg        rx_valid  // 接收数据有效脉冲
 );
 
