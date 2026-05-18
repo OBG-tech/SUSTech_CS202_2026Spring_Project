@@ -1,0 +1,467 @@
+module cpu_top_pipeline(
+    input wire clk,
+    input wire rst_n,
+
+    // Debug: CPU control
+    input wire         cpu_halt,
+    input wire         cpu_reset,
+    input wire         cpu_step,
+
+    // Debug: register read
+    input wire  [4:0]  dbg_reg_addr,
+    output wire [31:0] dbg_reg_data,
+
+    // Debug: instruction memory
+    input wire         inst_dbg_en,
+    input wire         inst_wr_en,
+    input wire  [31:0] inst_dbg_addr,
+    input wire  [31:0] inst_wr_data,
+    output wire [31:0] inst_rd_data,
+
+    // Debug: data memory
+    input wire         dmem_dbg_en,
+    input wire         dmem_wr_en,
+    input wire  [31:0] dmem_dbg_addr,
+    input wire  [31:0] dmem_wr_data,
+    output wire [31:0] dmem_rd_data,
+
+    // Debug: PC
+    output wire [31:0] dbg_pc
+);
+
+    // ============================================================
+    // Internal reset
+    // ============================================================
+    wire internal_rst_n = rst_n & ~cpu_reset;
+
+    // ============================================================
+    // cpu_step synchronizer
+    // ============================================================
+    reg cpu_step_sync;
+    always @(negedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            cpu_step_sync <= 1'b0;
+        else
+            cpu_step_sync <= cpu_step;
+    end
+
+    wire pipe_enable = cpu_step_sync;
+
+    // ============================================================
+    // Hazard / Flush signals (defined early, computed later)
+    // ============================================================
+    wire        stall;
+    wire        flush;
+    wire [31:0] flush_target;
+
+    // ============================================================
+    //                    IF STAGE
+    // ============================================================
+    wire [31:0] instruction, pc_out, pc_plus4;
+
+    // Branch taken -> jump to target (use pc_sel=10, absolute address)
+    // Otherwise -> PC+4 (pc_sel=00)
+    wire [1:0] pc_sel_pipe = flush ? 2'b10 : 2'b00;
+
+    IFetch u_ifetch(
+        .clk           (clk),
+        .rst_n         (internal_rst_n),
+        .pc_sel        (pc_sel_pipe),
+        .imm           (32'b0),             // unused in pipeline (use jalr_target for all jumps)
+        .jalr_target   (flush_target),      // absolute branch/jump target from EX
+        .inst          (instruction),
+        .pc_out        (pc_out),
+        .pc_plus4      (pc_plus4),
+        .cpu_halt      (~pipe_enable | stall),
+        .inst_dbg_en   (inst_dbg_en),
+        .inst_wr_en    (inst_wr_en),
+        .inst_dbg_addr (inst_dbg_addr),
+        .inst_wr_data  (inst_wr_data),
+        .inst_rd_data  (inst_rd_data)
+    );
+
+    assign dbg_pc = pc_out;
+
+    // ============================================================
+    //                IF/ID Pipeline Register
+    // ============================================================
+    reg [31:0] IF_ID_pc;
+    reg [31:0] IF_ID_pc_plus4;
+    reg [31:0] IF_ID_inst;
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            IF_ID_pc       <= 32'b0;
+            IF_ID_pc_plus4 <= 32'b0;
+            IF_ID_inst     <= 32'h00000013; // NOP
+        end else if (pipe_enable) begin
+            if (flush) begin
+                IF_ID_pc       <= 32'b0;
+                IF_ID_pc_plus4 <= 32'b0;
+                IF_ID_inst     <= 32'h00000013; // NOP (bubble)
+            end else if (!stall) begin
+                IF_ID_pc       <= pc_out;
+                IF_ID_pc_plus4 <= pc_plus4;
+                IF_ID_inst     <= instruction;
+            end
+            // if stall: hold current values
+        end
+    end
+
+    // ============================================================
+    //                    ID STAGE
+    // ============================================================
+    wire [6:0] id_opcode = IF_ID_inst[6:0];
+    wire [4:0] id_rd     = IF_ID_inst[11:7];
+    wire [2:0] id_funct3 = IF_ID_inst[14:12];
+    wire [4:0] id_rs1    = IF_ID_inst[19:15];
+    wire [4:0] id_rs2    = IF_ID_inst[24:20];
+    wire [6:0] id_funct7 = IF_ID_inst[31:25];
+
+    // Control Unit
+    wire        id_RegWrite, id_ALUSrc, id_ALUSrc1;
+    wire        id_MemWrite, id_MemRead;
+    wire        id_Branch, id_Jump, id_JumpReg;
+    wire [1:0]  id_ALUOp, id_WBSel;
+
+    Controller u_control(
+        .opcode   (id_opcode),
+        .RegWrite (id_RegWrite),
+        .ALUSrc   (id_ALUSrc),
+        .ALUSrc1  (id_ALUSrc1),
+        .MemWrite (id_MemWrite),
+        .MemRead  (id_MemRead),
+        .Branch   (id_Branch),
+        .Jump     (id_Jump),
+        .JumpReg  (id_JumpReg),
+        .ALUOp    (id_ALUOp),
+        .WBSel    (id_WBSel)
+    );
+
+    // Immediate Generator
+    wire [31:0] id_imm;
+    ImmGen u_imm_gen(
+        .inst (IF_ID_inst),
+        .imm  (id_imm)
+    );
+
+    // ALU Control (decoded here, used in EX)
+    wire [3:0] id_alu_ctrl;
+    ALUControl u_alu_control(
+        .alu_op   (id_ALUOp),
+        .funct3   (id_funct3),
+        .funct7_5 (id_funct7[5]),
+        .opcode_5 (id_opcode[5]),
+        .alu_ctrl (id_alu_ctrl)
+    );
+
+    // Register File
+    wire [31:0] id_reg_out1, id_reg_out2;
+    wire [31:0] wb_write_data;  // from WB stage
+    wire [4:0]  wb_rd;          // from WB stage
+    wire        wb_RegWrite;    // from WB stage
+
+    Register u_register(
+        .clk          (clk),
+        .rst_n        (internal_rst_n),
+        .RegWrite     (wb_RegWrite & pipe_enable),
+        .rs1          (id_rs1),
+        .rs2          (id_rs2),
+        .rd           (wb_rd),
+        .write_data   (wb_write_data),
+        .reg_out1     (id_reg_out1),
+        .reg_out2     (id_reg_out2),
+        .dbg_reg_addr (dbg_reg_addr),
+        .dbg_reg_data (dbg_reg_data)
+    );
+
+    // ============================================================
+    //               ID/EX Pipeline Register
+    // ============================================================
+    reg [31:0] ID_EX_pc;
+    reg [31:0] ID_EX_pc_plus4;
+    reg [31:0] ID_EX_rs1_data;
+    reg [31:0] ID_EX_rs2_data;
+    reg [31:0] ID_EX_imm;
+    reg [4:0]  ID_EX_rd;
+    reg [4:0]  ID_EX_rs1;
+    reg [4:0]  ID_EX_rs2;
+    reg [2:0]  ID_EX_funct3;
+    reg [3:0]  ID_EX_alu_ctrl;
+    reg        ID_EX_ALUSrc;
+    reg        ID_EX_ALUSrc1;
+    reg        ID_EX_MemWrite;
+    reg        ID_EX_MemRead;
+    reg        ID_EX_RegWrite;
+    reg        ID_EX_Branch;
+    reg        ID_EX_Jump;
+    reg        ID_EX_JumpReg;
+    reg [1:0]  ID_EX_WBSel;
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            ID_EX_pc       <= 32'b0;
+            ID_EX_pc_plus4 <= 32'b0;
+            ID_EX_rs1_data <= 32'b0;
+            ID_EX_rs2_data <= 32'b0;
+            ID_EX_imm      <= 32'b0;
+            ID_EX_rd       <= 5'b0;
+            ID_EX_rs1      <= 5'b0;
+            ID_EX_rs2      <= 5'b0;
+            ID_EX_funct3   <= 3'b0;
+            ID_EX_alu_ctrl <= 4'b0;
+            ID_EX_ALUSrc   <= 1'b0;
+            ID_EX_ALUSrc1  <= 1'b0;
+            ID_EX_MemWrite <= 1'b0;
+            ID_EX_MemRead  <= 1'b0;
+            ID_EX_RegWrite <= 1'b0;
+            ID_EX_Branch   <= 1'b0;
+            ID_EX_Jump     <= 1'b0;
+            ID_EX_JumpReg  <= 1'b0;
+            ID_EX_WBSel   <= 2'b0;
+        end else if (pipe_enable) begin
+            if (flush || stall) begin
+                // Insert bubble: clear control signals
+                ID_EX_RegWrite <= 1'b0;
+                ID_EX_MemWrite <= 1'b0;
+                ID_EX_MemRead  <= 1'b0;
+                ID_EX_Branch   <= 1'b0;
+                ID_EX_Jump     <= 1'b0;
+                ID_EX_JumpReg  <= 1'b0;
+                ID_EX_ALUSrc   <= 1'b0;
+                ID_EX_ALUSrc1  <= 1'b0;
+                ID_EX_WBSel   <= 2'b0;
+                ID_EX_rd       <= 5'b0;
+                ID_EX_rs1      <= 5'b0;
+                ID_EX_rs2      <= 5'b0;
+                ID_EX_pc       <= 32'b0;
+                ID_EX_pc_plus4 <= 32'b0;
+                ID_EX_rs1_data <= 32'b0;
+                ID_EX_rs2_data <= 32'b0;
+                ID_EX_imm      <= 32'b0;
+                ID_EX_funct3   <= 3'b0;
+                ID_EX_alu_ctrl <= 4'b0;
+            end else begin
+                ID_EX_pc       <= IF_ID_pc;
+                ID_EX_pc_plus4 <= IF_ID_pc_plus4;
+                ID_EX_rs1_data <= id_reg_out1;
+                ID_EX_rs2_data <= id_reg_out2;
+                ID_EX_imm      <= id_imm;
+                ID_EX_rd       <= id_rd;
+                ID_EX_rs1      <= id_rs1;
+                ID_EX_rs2      <= id_rs2;
+                ID_EX_funct3   <= id_funct3;
+                ID_EX_alu_ctrl <= id_alu_ctrl;
+                ID_EX_ALUSrc   <= id_ALUSrc;
+                ID_EX_ALUSrc1  <= id_ALUSrc1;
+                ID_EX_MemWrite <= id_MemWrite;
+                ID_EX_MemRead  <= id_MemRead;
+                ID_EX_RegWrite <= id_RegWrite;
+                ID_EX_Branch   <= id_Branch;
+                ID_EX_Jump     <= id_Jump;
+                ID_EX_JumpReg  <= id_JumpReg;
+                ID_EX_WBSel   <= id_WBSel;
+            end
+        end
+    end
+
+    // ============================================================
+    //                    EX STAGE
+    // ============================================================
+
+    // ---------- Forwarding Unit ----------
+    reg [1:0] forward_a, forward_b;
+
+    // EX/MEM and MEM/WB signals (declared here for forwarding, driven later)
+    wire        EX_MEM_RegWrite_w;
+    wire [4:0]  EX_MEM_rd_w;
+    wire [31:0] EX_MEM_alu_result_w;
+    wire        MEM_WB_RegWrite_w;
+    wire [4:0]  MEM_WB_rd_w;
+
+    always @(*) begin
+        // Forward A
+        if (EX_MEM_RegWrite_w && EX_MEM_rd_w != 5'b0 && EX_MEM_rd_w == ID_EX_rs1)
+            forward_a = 2'b10;  // from EX/MEM
+        else if (MEM_WB_RegWrite_w && MEM_WB_rd_w != 5'b0 && MEM_WB_rd_w == ID_EX_rs1)
+            forward_a = 2'b01;  // from MEM/WB
+        else
+            forward_a = 2'b00;  // no forwarding
+
+        // Forward B
+        if (EX_MEM_RegWrite_w && EX_MEM_rd_w != 5'b0 && EX_MEM_rd_w == ID_EX_rs2)
+            forward_b = 2'b10;
+        else if (MEM_WB_RegWrite_w && MEM_WB_rd_w != 5'b0 && MEM_WB_rd_w == ID_EX_rs2)
+            forward_b = 2'b01;
+        else
+            forward_b = 2'b00;
+    end
+
+    // ---------- ALU Input MUX with Forwarding ----------
+    wire [31:0] real_rs1 = (forward_a == 2'b10) ? EX_MEM_alu_result_w :
+                           (forward_a == 2'b01) ? wb_write_data :
+                                                  ID_EX_rs1_data;
+
+    wire [31:0] real_rs2 = (forward_b == 2'b10) ? EX_MEM_alu_result_w :
+                           (forward_b == 2'b01) ? wb_write_data :
+                                                  ID_EX_rs2_data;
+
+    wire [31:0] ex_alu_in1 = ID_EX_ALUSrc1 ? ID_EX_pc : real_rs1;
+    wire [31:0] ex_alu_in2 = ID_EX_ALUSrc  ? ID_EX_imm : real_rs2;
+
+    // ---------- ALU ----------
+    wire [31:0] ex_alu_result;
+    wire        ex_zero;
+
+    ALU u_alu(
+        .a        (ex_alu_in1),
+        .b        (ex_alu_in2),
+        .alu_ctrl (ID_EX_alu_ctrl),
+        .result   (ex_alu_result),
+        .zero     (ex_zero)
+    );
+
+    // ---------- Branch Condition ----------
+    reg ex_branch_cond;
+    always @(*) begin
+        case (ID_EX_funct3)
+            3'b000:  ex_branch_cond = (real_rs1 == real_rs2);                        // BEQ
+            3'b001:  ex_branch_cond = (real_rs1 != real_rs2);                        // BNE
+            3'b100:  ex_branch_cond = ($signed(real_rs1) < $signed(real_rs2));       // BLT
+            3'b101:  ex_branch_cond = ($signed(real_rs1) >= $signed(real_rs2));      // BGE
+            3'b110:  ex_branch_cond = (real_rs1 < real_rs2);                         // BLTU
+            3'b111:  ex_branch_cond = (real_rs1 >= real_rs2);                        // BGEU
+            default: ex_branch_cond = 1'b0;
+        endcase
+    end
+
+    // ---------- Branch/Jump Flush Decision ----------
+    wire ex_taken = (ID_EX_Branch & ex_branch_cond) | ID_EX_Jump | ID_EX_JumpReg;
+
+    // Branch/JAL target = ID_EX_pc + imm; JALR target = (rs1 + imm) & ~1
+    assign flush_target = ID_EX_JumpReg ? (ex_alu_result & 32'hFFFFFFFE)
+                                        : (ID_EX_pc + ID_EX_imm);
+    assign flush = ex_taken;
+
+    // ============================================================
+    //              EX/MEM Pipeline Register
+    // ============================================================
+    reg [31:0] EX_MEM_alu_result;
+    reg [31:0] EX_MEM_rs2_data;    // for store
+    reg [31:0] EX_MEM_pc_plus4;
+    reg [31:0] EX_MEM_imm;
+    reg [4:0]  EX_MEM_rd;
+    reg        EX_MEM_MemWrite;
+    reg        EX_MEM_MemRead;
+    reg        EX_MEM_RegWrite;
+    reg [1:0]  EX_MEM_WBSel;
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            EX_MEM_alu_result <= 32'b0;
+            EX_MEM_rs2_data   <= 32'b0;
+            EX_MEM_pc_plus4   <= 32'b0;
+            EX_MEM_imm        <= 32'b0;
+            EX_MEM_rd         <= 5'b0;
+            EX_MEM_MemWrite   <= 1'b0;
+            EX_MEM_MemRead    <= 1'b0;
+            EX_MEM_RegWrite   <= 1'b0;
+            EX_MEM_WBSel     <= 2'b0;
+        end else if (pipe_enable) begin
+            EX_MEM_alu_result <= ex_alu_result;
+            EX_MEM_rs2_data   <= real_rs2;       // forwarded value for store!
+            EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
+            EX_MEM_imm        <= ID_EX_imm;
+            EX_MEM_rd         <= ID_EX_rd;
+            EX_MEM_MemWrite   <= ID_EX_MemWrite;
+            EX_MEM_MemRead    <= ID_EX_MemRead;
+            EX_MEM_RegWrite   <= ID_EX_RegWrite;
+            EX_MEM_WBSel     <= ID_EX_WBSel;
+        end
+    end
+
+    // Wire aliases for forwarding unit
+    assign EX_MEM_RegWrite_w   = EX_MEM_RegWrite;
+    assign EX_MEM_rd_w         = EX_MEM_rd;
+    assign EX_MEM_alu_result_w = EX_MEM_alu_result;
+
+    // ============================================================
+    //                    MEM STAGE
+    // ============================================================
+    wire [31:0] mem_read_data;
+
+    DataMem u_data_memory(
+        .clk           (clk),
+        .rst_n         (internal_rst_n),
+        .MemWrite      (EX_MEM_MemWrite & pipe_enable),
+        .addr          (EX_MEM_alu_result),
+        .writeData     (EX_MEM_rs2_data),
+        .readData      (mem_read_data),
+        .dmem_dbg_en   (dmem_dbg_en),
+        .dmem_wr_en    (dmem_wr_en),
+        .dmem_dbg_addr (dmem_dbg_addr),
+        .dmem_wr_data  (dmem_wr_data),
+        .dmem_rd_data  (dmem_rd_data)
+    );
+
+    // ============================================================
+    //              MEM/WB Pipeline Register
+    // ============================================================
+    reg [31:0] MEM_WB_alu_result;
+    reg [31:0] MEM_WB_mem_data;
+    reg [31:0] MEM_WB_pc_plus4;
+    reg [31:0] MEM_WB_imm;
+    reg [4:0]  MEM_WB_rd;
+    reg        MEM_WB_RegWrite;
+    reg [1:0]  MEM_WB_WBSel;
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            MEM_WB_alu_result <= 32'b0;
+            MEM_WB_mem_data   <= 32'b0;
+            MEM_WB_pc_plus4   <= 32'b0;
+            MEM_WB_imm        <= 32'b0;
+            MEM_WB_rd         <= 5'b0;
+            MEM_WB_RegWrite   <= 1'b0;
+            MEM_WB_WBSel     <= 2'b0;
+        end else if (pipe_enable) begin
+            MEM_WB_alu_result <= EX_MEM_alu_result;
+            MEM_WB_mem_data   <= mem_read_data;
+            MEM_WB_pc_plus4   <= EX_MEM_pc_plus4;
+            MEM_WB_imm        <= EX_MEM_imm;
+            MEM_WB_rd         <= EX_MEM_rd;
+            MEM_WB_RegWrite   <= EX_MEM_RegWrite;
+            MEM_WB_WBSel     <= EX_MEM_WBSel;
+        end
+    end
+
+    // Wire aliases for forwarding unit
+    assign MEM_WB_RegWrite_w = MEM_WB_RegWrite;
+    assign MEM_WB_rd_w       = MEM_WB_rd;
+
+    // ============================================================
+    //                    WB STAGE
+    // ============================================================
+    assign wb_rd   = MEM_WB_rd;
+    assign wb_RegWrite = MEM_WB_RegWrite;
+
+    assign wb_write_data = (MEM_WB_WBSel == 2'b00) ? MEM_WB_alu_result :
+                           (MEM_WB_WBSel == 2'b01) ? MEM_WB_mem_data   :
+                           (MEM_WB_WBSel == 2'b10) ? MEM_WB_pc_plus4   :
+                                                      MEM_WB_imm;  // LUI
+
+    // ============================================================
+    //          Hazard Detection Unit (Load-Use Stall)
+    // ============================================================
+    // Only check rs2 dependency when the ID instruction actually reads rs2
+    // (R-type: opcode=0110011, Branch: 1100011, Store: 0100011)
+    wire id_uses_rs2 = (id_opcode == 7'b0110011) ||  // R-type
+                       (id_opcode == 7'b1100011) ||  // Branch
+                       (id_opcode == 7'b0100011);    // Store
+
+    assign stall = ID_EX_MemRead &&
+                   (ID_EX_rd != 5'b0) &&
+                   ((ID_EX_rd == id_rs1) ||
+                    (id_uses_rs2 && ID_EX_rd == id_rs2));
+
+endmodule
