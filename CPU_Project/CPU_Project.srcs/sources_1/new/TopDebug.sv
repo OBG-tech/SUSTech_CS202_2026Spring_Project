@@ -10,6 +10,8 @@ module TopDebug(
     output wire [3:0] vga_red,
     output wire [3:0] vga_green,
     output wire [3:0] vga_blue,
+    output wire [7:0] big_led,
+    output wire [7:0] small_led,
     output vga_hsync,
     output vga_vsync,
     output uart_tx
@@ -106,7 +108,9 @@ module TopDebug(
         .dmem_wr_data  (dmem_wr_data),
         .dmem_rd_data  (dmem_rd_data),
 
-        .dbg_pc        (dbg_pc)
+        .dbg_pc        (dbg_pc),
+        .rst_led_debug (big_led[0]),
+        .imem_dbg_led  (small_led[0])
     );
 
     // 5. VGA Controller (Runs at 25MHz)

@@ -26,7 +26,12 @@ module cpu_top(
     output wire [31:0] dmem_rd_data,
 
     // Debug: PC
-    output wire [31:0] dbg_pc
+    output wire [31:0] dbg_pc,
+
+    //debug led
+    output reg rst_led_debug,
+    output wire imem_dbg_led
+
 );
 
     // ============================================================
@@ -66,6 +71,8 @@ module cpu_top(
         .ALUOp    (ALUOp),
         .WBSel    (WBSel)
     );
+
+    assign rst_led_debug = internal_rst_n; // Light up LED when in reset
 
     // ============================================================
     // cpu_step synchronizer (CDC: 100MHz -> 25MHz cpu_clk)
@@ -123,7 +130,7 @@ module cpu_top(
     wire [3:0]  alu_ctrl;
     wire [31:0] alu_result;
     wire        zero;
-    wire [31:0] pc_out, pc_plus4;
+    wire [31:0] pc_out, pc_plus4, pc_dbg;
 
     // ALU input 1 MUX: reg_out1 or PC (for AUIPC)
     wire [31:0] alu_in1 = ALUSrc1 ? pc_out : reg_out1;
@@ -190,15 +197,17 @@ module cpu_top(
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
+        .pc_dbg        (pc_dbg),
         .cpu_halt      (~cpu_step_sync),
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
         .inst_wr_data  (inst_wr_data),
-        .inst_rd_data  (inst_rd_data)
+        .inst_rd_data  (inst_rd_data),
+        .dbg_inst_led  (imem_dbg_led)
     );
 
-    assign dbg_pc = pc_out;
+    assign dbg_pc = pc_dbg;
 
     // ============================================================
     // Data Memory
