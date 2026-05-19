@@ -41,26 +41,26 @@ module UartDebugModule(
     // 1. UART Receiver
     UartRx #(
         .CLK_FREQ(100000000),
-        .BAUD_RATE(115200)
+        .BAUD(115200)
     ) u_rx (
         .clk      (clk),
         .rst_n    (rst_n),
-        .rx       (uart_rx),
-        .data     (rx_data),
-        .valid    (rx_valid)
+        .rx_pin   (uart_rx),
+        .rx_data  (rx_data),
+        .rx_valid (rx_valid)
     );
 
     // 2. UART Transmitter
     UartTx #(
         .CLK_FREQ(100000000),
-        .BAUD_RATE(115200)
+        .BAUD(115200)
     ) u_tx (
         .clk      (clk),
         .rst_n    (rst_n),
-        .tx       (uart_tx),
-        .data     (tx_data),
-        .start    (tx_start),
-        .busy     (tx_busy)
+        .tx_data  (tx_data),
+        .tx_start (tx_start),
+        .tx_busy  (tx_busy),
+        .tx_pin   (uart_tx)
     );
 
     // 3. Debug Controller (The Brain)
