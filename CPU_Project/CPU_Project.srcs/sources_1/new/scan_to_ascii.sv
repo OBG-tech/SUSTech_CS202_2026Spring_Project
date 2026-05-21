@@ -6,7 +6,8 @@ module scan_to_ascii(
     input  wire [7:0] scan_code,
     input  wire       scan_ready,
     output reg  [7:0] ascii_code,
-    output reg        ascii_valid
+    output reg        ascii_valid,
+    output reg        enter_pulse
 );
 
     reg break_code;
@@ -64,8 +65,10 @@ module scan_to_ascii(
             break_code  <= 1'b0;
             ascii_code  <= " ";
             ascii_valid <= 1'b0;
+            enter_pulse <= 1'b0;
         end else begin
             ascii_valid <= 1'b0;
+            enter_pulse <= 1'b0;
 
             if (scan_ready) begin
                 if (scan_code == 8'hF0) begin
@@ -74,6 +77,8 @@ module scan_to_ascii(
                     break_code <= 1'b0;
                 end else if (break_code) begin
                     break_code <= 1'b0;
+                end else if (scan_code == 8'h5A) begin
+                    enter_pulse <= 1'b1;
                 end else if (mapped_ascii != 8'h00) begin
                     ascii_code  <= mapped_ascii;
                     ascii_valid <= 1'b1;
