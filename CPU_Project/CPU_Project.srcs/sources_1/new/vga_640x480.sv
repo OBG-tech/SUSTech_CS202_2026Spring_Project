@@ -1,11 +1,12 @@
 `timescale 1ns / 1ps
 
 module vga_640x480 #(
-    parameter DATA_LENGTH = 1
+    parameter MAX_LENGTH = 1
 )(
     input  wire        vga_clk,
     input  wire        rst_n,
-    input  wire [7:0]  char_ascii_code [DATA_LENGTH-1:0],
+    input  wire [7:0]  char_ascii_code [0:MAX_LENGTH-1],
+    input  wire [11:0] char_length,
 
     output wire        vga_hsync,
     output wire        vga_vsync,
@@ -47,13 +48,7 @@ module vga_640x480 #(
     assign font_bit = 3'd7 - h_cnt[2:0];
     assign pixel_on = video_active && font_bits[font_bit];
 
-    generate
-        if (DATA_LENGTH == 1) begin : single_char
-            assign current_ascii = (char_index == 12'd0) ? char_ascii_code[0] : 8'h20;
-        end else begin : multi_char
-            assign current_ascii = (char_index < DATA_LENGTH) ? char_ascii_code[char_index] : 8'h20;
-        end
-    endgenerate
+    assign current_ascii = ((char_index < MAX_LENGTH) && (char_index < char_length)) ? char_ascii_code[char_index] : 8'h20;
 
     char_font_rom u_char_font_rom (
         .ascii_code(current_ascii[6:0]),
