@@ -334,10 +334,8 @@ module TopDebug(
         .dbg_pc        (dbg_pc)
     );
 
-    // 7. CPU Top (Runs at CPU Clock)
-    wire rst_led_debug;
-    wire imem_dbg_led;
-    cpu_top u_cpu (
+    // 4. CPU Top (Runs at CPU Clock)
+    cpu_top_pipeline u_cpu (
         .clk           (cpu_clk),
         .rst_n         (rst_n),
 
