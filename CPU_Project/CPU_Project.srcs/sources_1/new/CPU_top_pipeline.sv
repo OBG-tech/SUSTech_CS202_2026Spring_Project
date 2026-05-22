@@ -65,16 +65,14 @@ module cpu_top_pipeline(
     // ============================================================
     wire [31:0] instruction, pc_out, pc_plus4;
 
-    // Branch taken -> jump to target (use pc_sel=10, absolute address)
-    // Otherwise -> PC+4 (pc_sel=00)
     wire [1:0] pc_sel_pipe = flush ? 2'b10 : 2'b00;
 
     IFetch u_ifetch(
         .clk           (clk),
         .rst_n         (internal_rst_n),
         .pc_sel        (pc_sel_pipe),
-        .imm           (32'b0),             // unused in pipeline (use jalr_target for all jumps)
-        .jalr_target   (flush_target),      // absolute branch/jump target from EX
+        .imm           (32'b0),
+        .jalr_target   (flush_target),
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
@@ -100,18 +98,17 @@ module cpu_top_pipeline(
         if (!internal_rst_n) begin
             IF_ID_pc       <= 32'b0;
             IF_ID_pc_plus4 <= 32'b0;
-            IF_ID_inst     <= 32'h00000013; // NOP
+            IF_ID_inst     <= 32'h00000013;
         end else if (pipe_enable) begin
             if (flush) begin
                 IF_ID_pc       <= 32'b0;
                 IF_ID_pc_plus4 <= 32'b0;
-                IF_ID_inst     <= 32'h00000013; // NOP (bubble)
+                IF_ID_inst     <= 32'h00000013;
             end else if (!stall) begin
                 IF_ID_pc       <= pc_out;
                 IF_ID_pc_plus4 <= pc_plus4;
                 IF_ID_inst     <= instruction;
             end
-            // if stall: hold current values
         end
     end
 
@@ -152,7 +149,7 @@ module cpu_top_pipeline(
         .imm  (id_imm)
     );
 
-    // ALU Control (decoded here, used in EX)
+    // ALU Control
     wire [3:0] id_alu_ctrl;
     ALUControl u_alu_control(
         .alu_op   (id_ALUOp),
@@ -164,9 +161,9 @@ module cpu_top_pipeline(
 
     // Register File
     wire [31:0] id_reg_out1, id_reg_out2;
-    wire [31:0] wb_write_data;  // from WB stage
-    wire [4:0]  wb_rd;          // from WB stage
-    wire        wb_RegWrite;    // from WB stage
+    wire [31:0] wb_write_data;
+    wire [4:0]  wb_rd;
+    wire        wb_RegWrite;
 
     Register u_register(
         .clk          (clk),
@@ -181,6 +178,14 @@ module cpu_top_pipeline(
         .dbg_reg_addr (dbg_reg_addr),
         .dbg_reg_data (dbg_reg_data)
     );
+
+    // ===========================================================
+    // ★ 修复1: WB-to-ID Bypass (解决3指令间距的数据冒险)
+    // ===========================================================
+    wire [31:0] id_rs1_final = (wb_RegWrite && wb_rd != 5'b0 && wb_rd == id_rs1) ?
+                                wb_write_data : id_reg_out1;
+    wire [31:0] id_rs2_final = (wb_RegWrite && wb_rd != 5'b0 && wb_rd == id_rs2) ?
+                                wb_write_data : id_reg_out2;
 
     // ============================================================
     //               ID/EX Pipeline Register
@@ -228,7 +233,6 @@ module cpu_top_pipeline(
             ID_EX_WBSel   <= 2'b0;
         end else if (pipe_enable) begin
             if (flush || stall) begin
-                // Insert bubble: clear control signals
                 ID_EX_RegWrite <= 1'b0;
                 ID_EX_MemWrite <= 1'b0;
                 ID_EX_MemRead  <= 1'b0;
@@ -251,8 +255,8 @@ module cpu_top_pipeline(
             end else begin
                 ID_EX_pc       <= IF_ID_pc;
                 ID_EX_pc_plus4 <= IF_ID_pc_plus4;
-                ID_EX_rs1_data <= id_reg_out1;
-                ID_EX_rs2_data <= id_reg_out2;
+                ID_EX_rs1_data <= id_rs1_final;   // ★ 改: 用bypass后的值
+                ID_EX_rs2_data <= id_rs2_final;   // ★ 改: 用bypass后的值
                 ID_EX_imm      <= id_imm;
                 ID_EX_rd       <= id_rd;
                 ID_EX_rs1      <= id_rs1;
@@ -279,21 +283,19 @@ module cpu_top_pipeline(
     // ---------- Forwarding Unit ----------
     reg [1:0] forward_a, forward_b;
 
-    // EX/MEM and MEM/WB signals (declared here for forwarding, driven later)
     wire        EX_MEM_RegWrite_w;
     wire [4:0]  EX_MEM_rd_w;
-    wire [31:0] EX_MEM_alu_result_w;
     wire        MEM_WB_RegWrite_w;
     wire [4:0]  MEM_WB_rd_w;
 
     always @(*) begin
         // Forward A
         if (EX_MEM_RegWrite_w && EX_MEM_rd_w != 5'b0 && EX_MEM_rd_w == ID_EX_rs1)
-            forward_a = 2'b10;  // from EX/MEM
+            forward_a = 2'b10;
         else if (MEM_WB_RegWrite_w && MEM_WB_rd_w != 5'b0 && MEM_WB_rd_w == ID_EX_rs1)
-            forward_a = 2'b01;  // from MEM/WB
+            forward_a = 2'b01;
         else
-            forward_a = 2'b00;  // no forwarding
+            forward_a = 2'b00;
 
         // Forward B
         if (EX_MEM_RegWrite_w && EX_MEM_rd_w != 5'b0 && EX_MEM_rd_w == ID_EX_rs2)
@@ -304,12 +306,27 @@ module cpu_top_pipeline(
             forward_b = 2'b00;
     end
 
+    // ===========================================================
+    // ★ 修复2: EX/MEM forwarding 需要根据 WBSel 选择正确的前递值
+    //    (解决 LUI / JAL 等指令从 EX_MEM 前递时值不正确的问题)
+    // ===========================================================
+    // 需要先声明 EX_MEM 相关寄存器 (前置声明，wire alias)
+    wire [31:0] EX_MEM_alu_result_w;
+    wire [31:0] EX_MEM_pc_plus4_w;
+    wire [31:0] EX_MEM_imm_w;
+    wire [1:0]  EX_MEM_WBSel_w;
+
+    wire [31:0] ex_mem_forward_val =
+        (EX_MEM_WBSel_w == 2'b10) ? EX_MEM_pc_plus4_w :
+        (EX_MEM_WBSel_w == 2'b11) ? EX_MEM_imm_w :
+                                     EX_MEM_alu_result_w;
+
     // ---------- ALU Input MUX with Forwarding ----------
-    wire [31:0] real_rs1 = (forward_a == 2'b10) ? EX_MEM_alu_result_w :
+    wire [31:0] real_rs1 = (forward_a == 2'b10) ? ex_mem_forward_val :  // ★ 改
                            (forward_a == 2'b01) ? wb_write_data :
                                                   ID_EX_rs1_data;
 
-    wire [31:0] real_rs2 = (forward_b == 2'b10) ? EX_MEM_alu_result_w :
+    wire [31:0] real_rs2 = (forward_b == 2'b10) ? ex_mem_forward_val :  // ★ 改
                            (forward_b == 2'b01) ? wb_write_data :
                                                   ID_EX_rs2_data;
 
@@ -332,12 +349,12 @@ module cpu_top_pipeline(
     reg ex_branch_cond;
     always @(*) begin
         case (ID_EX_funct3)
-            3'b000:  ex_branch_cond = (real_rs1 == real_rs2);                        // BEQ
-            3'b001:  ex_branch_cond = (real_rs1 != real_rs2);                        // BNE
-            3'b100:  ex_branch_cond = ($signed(real_rs1) < $signed(real_rs2));       // BLT
-            3'b101:  ex_branch_cond = ($signed(real_rs1) >= $signed(real_rs2));      // BGE
-            3'b110:  ex_branch_cond = (real_rs1 < real_rs2);                         // BLTU
-            3'b111:  ex_branch_cond = (real_rs1 >= real_rs2);                        // BGEU
+            3'b000:  ex_branch_cond = (real_rs1 == real_rs2);
+            3'b001:  ex_branch_cond = (real_rs1 != real_rs2);
+            3'b100:  ex_branch_cond = ($signed(real_rs1) < $signed(real_rs2));
+            3'b101:  ex_branch_cond = ($signed(real_rs1) >= $signed(real_rs2));
+            3'b110:  ex_branch_cond = (real_rs1 < real_rs2);
+            3'b111:  ex_branch_cond = (real_rs1 >= real_rs2);
             default: ex_branch_cond = 1'b0;
         endcase
     end
@@ -345,7 +362,6 @@ module cpu_top_pipeline(
     // ---------- Branch/Jump Flush Decision ----------
     wire ex_taken = (ID_EX_Branch & ex_branch_cond) | ID_EX_Jump | ID_EX_JumpReg;
 
-    // Branch/JAL target = ID_EX_pc + imm; JALR target = (rs1 + imm) & ~1
     assign flush_target = ID_EX_JumpReg ? (ex_alu_result & 32'hFFFFFFFE)
                                         : (ID_EX_pc + ID_EX_imm);
     assign flush = ex_taken;
@@ -354,7 +370,7 @@ module cpu_top_pipeline(
     //              EX/MEM Pipeline Register
     // ============================================================
     reg [31:0] EX_MEM_alu_result;
-    reg [31:0] EX_MEM_rs2_data;    // for store
+    reg [31:0] EX_MEM_rs2_data;
     reg [31:0] EX_MEM_pc_plus4;
     reg [31:0] EX_MEM_imm;
     reg [4:0]  EX_MEM_rd;
@@ -376,7 +392,7 @@ module cpu_top_pipeline(
             EX_MEM_WBSel     <= 2'b0;
         end else if (pipe_enable) begin
             EX_MEM_alu_result <= ex_alu_result;
-            EX_MEM_rs2_data   <= real_rs2;       // forwarded value for store!
+            EX_MEM_rs2_data   <= real_rs2;
             EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
             EX_MEM_imm        <= ID_EX_imm;
             EX_MEM_rd         <= ID_EX_rd;
@@ -391,6 +407,9 @@ module cpu_top_pipeline(
     assign EX_MEM_RegWrite_w   = EX_MEM_RegWrite;
     assign EX_MEM_rd_w         = EX_MEM_rd;
     assign EX_MEM_alu_result_w = EX_MEM_alu_result;
+    assign EX_MEM_pc_plus4_w   = EX_MEM_pc_plus4;   // ★ 新增
+    assign EX_MEM_imm_w        = EX_MEM_imm;        // ★ 新增
+    assign EX_MEM_WBSel_w      = EX_MEM_WBSel;      // ★ 新增
 
     // ============================================================
     //                    MEM STAGE
@@ -455,16 +474,14 @@ module cpu_top_pipeline(
     assign wb_write_data = (MEM_WB_WBSel == 2'b00) ? MEM_WB_alu_result :
                            (MEM_WB_WBSel == 2'b01) ? MEM_WB_mem_data   :
                            (MEM_WB_WBSel == 2'b10) ? MEM_WB_pc_plus4   :
-                                                      MEM_WB_imm;  // LUI
+                                                      MEM_WB_imm;
 
     // ============================================================
     //          Hazard Detection Unit (Load-Use Stall)
     // ============================================================
-    // Only check rs2 dependency when the ID instruction actually reads rs2
-    // (R-type: opcode=0110011, Branch: 1100011, Store: 0100011)
-    wire id_uses_rs2 = (id_opcode == 7'b0110011) ||  // R-type
-                       (id_opcode == 7'b1100011) ||  // Branch
-                       (id_opcode == 7'b0100011);    // Store
+    wire id_uses_rs2 = (id_opcode == 7'b0110011) ||
+                       (id_opcode == 7'b1100011) ||
+                       (id_opcode == 7'b0100011);
 
     assign stall = ID_EX_MemRead &&
                    (ID_EX_rd != 5'b0) &&
