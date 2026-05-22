@@ -2,6 +2,8 @@
 # Maps the top-level TopDebug ports to FPGA pins.
 # Adjust PACKAGE_PIN values if your board wiring is different.
 
+create_clock -period 10.000 -name sys_clk [get_ports clk]
+
 set_property IOSTANDARD LVCMOS33 [get_ports clk]
 set_property PACKAGE_PIN P17 [get_ports clk]
 

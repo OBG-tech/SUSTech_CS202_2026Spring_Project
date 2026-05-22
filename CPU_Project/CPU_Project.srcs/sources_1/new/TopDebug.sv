@@ -18,11 +18,20 @@ module TopDebug(
 );
 
     wire rst_n;
+    reg [2:0] rst_sync = 3'b000;
     parameter TEXT_COLS = 80;
     parameter TEXT_ROWS = 30;
     parameter VGA_LENGTH = TEXT_COLS * TEXT_ROWS;
     localparam [11:0] VGA_CAPACITY = VGA_LENGTH;
-    assign rst_n = rst_n_bottom;
+
+    always @(posedge clk or negedge rst_n_bottom) begin
+        if (!rst_n_bottom)
+            rst_sync <= 3'b000;
+        else
+            rst_sync <= {rst_sync[1:0], 1'b1};
+    end
+    assign rst_n = rst_sync[2];
+
     wire [11:0] char_length;
     reg [4:0]  top_row;
     reg [4:0]  write_row;
@@ -39,7 +48,7 @@ module TopDebug(
         .clk_out(cpu_clk)
     );
 
-    // 2. Debug Interconnect Signals
+    // 2. Debug interconnect signals
     wire        cpu_halt;
     wire        cpu_step;
     wire        cpu_reset;
@@ -56,10 +65,45 @@ module TopDebug(
     wire [31:0] dmem_wr_data;
     wire [31:0] dmem_rd_data;
     wire [31:0] dbg_pc;
-    wire [7:0]  scan_code;
-    wire        scan_ready;
-    wire [7:0]  ascii_char;
-    wire        ascii_valid;
+
+    wire        uart_cpu_halt;
+    wire        uart_cpu_step;
+    wire        uart_cpu_reset;
+    wire [4:0]  uart_dbg_reg_addr;
+    wire        uart_dmem_dbg_en;
+    wire        uart_dmem_wr_en;
+    wire [31:0] uart_dmem_dbg_addr;
+    wire [31:0] uart_dmem_wr_data;
+
+    wire        runner_cpu_halt;
+    wire        runner_cpu_step;
+    wire        runner_cpu_reset;
+    wire [4:0]  runner_dbg_reg_addr;
+    wire        runner_dmem_dbg_en;
+    wire        runner_dmem_wr_en;
+    wire [31:0] runner_dmem_dbg_addr;
+    wire [31:0] runner_dmem_wr_data;
+
+    assign cpu_halt      = runner_cpu_halt;
+    assign cpu_step      = runner_cpu_step;
+    assign cpu_reset     = runner_cpu_reset;
+    assign dbg_reg_addr  = runner_dbg_reg_addr;
+    assign dmem_dbg_en   = runner_dmem_dbg_en;
+    assign dmem_wr_en    = runner_dmem_wr_en;
+    assign dmem_dbg_addr = runner_dmem_dbg_addr;
+    assign dmem_wr_data  = runner_dmem_wr_data;
+
+    // 3. Keyboard and display text buffer
+    wire [7:0] scan_code;
+    wire       scan_ready;
+    wire [7:0] ascii_char;
+    wire       ascii_valid;
+    wire [7:0] result_ascii;
+    wire       result_valid;
+    wire       result_busy;
+    wire       display_valid = result_valid ? 1'b1 : ascii_valid;
+    wire [7:0] display_char = result_valid ? result_ascii : ascii_char;
+
     (* ram_style = "distributed" *) reg [7:0] vga_chars [0:VGA_LENGTH-1];
     reg [6:0] line_len [0:TEXT_ROWS-1];
 
@@ -95,8 +139,8 @@ module TopDebug(
             write_col <= 7'd0;
             for (line_i = 0; line_i < TEXT_ROWS; line_i = line_i + 1)
                 line_len[line_i] <= 7'd0;
-        end else if (ascii_valid) begin
-            if (ascii_char == 8'h08) begin
+        end else if (display_valid) begin
+            if (display_char == 8'h08) begin
                 if (write_col != 7'd0) begin
                     write_col <= write_col - 7'd1;
                     line_len[write_phys_row] <= write_col - 7'd1;
@@ -109,7 +153,7 @@ module TopDebug(
                         write_col <= 7'd0;
                     end
                 end
-            end else if (ascii_char == 8'h0A) begin
+            end else if (display_char == 8'h0A) begin
                 if (write_row == TEXT_ROWS - 1) begin
                     top_row <= next_top_row;
                     write_row <= TEXT_ROWS - 1;
@@ -121,7 +165,7 @@ module TopDebug(
                     line_len[next_write_phys_row] <= 7'd0;
                 end
             end else begin
-                vga_chars[write_addr] <= ascii_char;
+                vga_chars[write_addr] <= display_char;
                 line_len[write_phys_row] <= write_col + 7'd1;
 
                 if (write_col == TEXT_COLS - 1) begin
@@ -141,31 +185,100 @@ module TopDebug(
         end
     end
 
-    //keyboard input debug
+    // 4. Parse current hex line on Enter, then run CPU locally
+    wire parse_start = ascii_valid && (ascii_char == 8'h0A);
+    reg [4:0] parse_row;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            parse_row <= 5'd0;
+        else if (parse_start)
+            parse_row <= write_phys_row;
+    end
+
+    wire [6:0] parser_col;
+    wire [11:0] parser_addr = row_base(parse_row) + parser_col;
+    wire [7:0] parser_ascii = vga_chars[parser_addr];
+    wire parser_busy;
+    wire parser_done;
+    wire parser_ok;
+    wire [31:0] num_n;
+    wire [31:0] num_a;
+    wire [31:0] num_b;
+    wire runner_busy;
+    wire runner_done_pulse;
+    wire [31:0] runner_result;
+
+    line_hex_parser u_line_hex_parser (
+        .clk        (clk),
+        .rst_n      (rst_n),
+        .start      (parse_start && !parser_busy && !runner_busy),
+        .line_len   (line_len[write_phys_row]),
+        .char_col   (parser_col),
+        .char_ascii (parser_ascii),
+        .busy       (parser_busy),
+        .done       (parser_done),
+        .parse_ok   (parser_ok),
+        .num_n      (num_n),
+        .num_a      (num_a),
+        .num_b      (num_b)
+    );
+
+    local_diff_runner u_local_diff_runner (
+        .clk            (clk),
+        .rst_n          (rst_n),
+        .start          (parser_done && parser_ok && !runner_busy),
+        .num_n          (num_n),
+        .num_a          (num_a),
+        .num_b          (num_b),
+        .dmem_rd_data   (dmem_rd_data),
+        .dbg_reg_data   (dbg_reg_data),
+        .dbg_pc         (dbg_pc),
+        .busy           (runner_busy),
+        .done_pulse     (runner_done_pulse),
+        .result         (runner_result),
+        .cpu_halt       (runner_cpu_halt),
+        .cpu_reset      (runner_cpu_reset),
+        .cpu_step       (runner_cpu_step),
+        .dbg_reg_addr   (runner_dbg_reg_addr),
+        .dmem_dbg_en    (runner_dmem_dbg_en),
+        .dmem_wr_en     (runner_dmem_wr_en),
+        .dmem_dbg_addr  (runner_dmem_dbg_addr),
+        .dmem_wr_data   (runner_dmem_wr_data)
+    );
+
+    hex_serializer u_hex_serializer (
+        .clk   (clk),
+        .rst_n (rst_n),
+        .start (runner_done_pulse),
+        .value (runner_result),
+        .ascii (result_ascii),
+        .valid (result_valid),
+        .busy  (result_busy)
+    );
+
+    // 5. Keyboard input debug
     reg scan_seen;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            scan_seen <= 1'b0;
+        else if (scan_ready)
+            scan_seen <= 1'b1;
+    end
 
-  always @(posedge clk or negedge rst_n) begin
-      if (!rst_n)
-          scan_seen <= 1'b0;
-      else if (scan_ready)
-          scan_seen <= 1'b1;
-  end
+    assign small_led[7:0] = scan_code;
 
-  assign big_led[3] = scan_seen;
-  assign small_led[7:0] = scan_code;
-
-    // 3. UART Debug Module (Runs at 100MHz)
+    // 6. UART debug module: keep UART instruction-memory programming path only
     UartDebugModule u_uart_debug (
         .clk           (clk),
         .rst_n         (rst_n),
         .uart_rx       (uart_rx),
         .uart_tx       (uart_tx),
 
-        .cpu_halt      (cpu_halt),
-        .cpu_step      (cpu_step),
-        .cpu_reset     (cpu_reset),
+        .cpu_halt      (uart_cpu_halt),
+        .cpu_step      (uart_cpu_step),
+        .cpu_reset     (uart_cpu_reset),
 
-        .dbg_reg_addr  (dbg_reg_addr),
+        .dbg_reg_addr  (uart_dbg_reg_addr),
         .dbg_reg_data  (dbg_reg_data),
 
         .inst_dbg_en   (inst_dbg_en),
@@ -174,16 +287,18 @@ module TopDebug(
         .inst_wr_data  (inst_wr_data),
         .inst_rd_data  (inst_rd_data),
 
-        .dmem_dbg_en   (dmem_dbg_en),
-        .dmem_wr_en    (dmem_wr_en),
-        .dmem_dbg_addr (dmem_dbg_addr),
-        .dmem_wr_data  (dmem_wr_data),
+        .dmem_dbg_en   (uart_dmem_dbg_en),
+        .dmem_wr_en    (uart_dmem_wr_en),
+        .dmem_dbg_addr (uart_dmem_dbg_addr),
+        .dmem_wr_data  (uart_dmem_wr_data),
         .dmem_rd_data  (dmem_rd_data),
 
         .dbg_pc        (dbg_pc)
     );
 
-    // 4. CPU Top (Runs at CPU Clock)
+    // 7. CPU Top (Runs at CPU Clock)
+    wire rst_led_debug;
+    wire imem_dbg_led;
     cpu_top u_cpu (
         .clk           (cpu_clk),
         .rst_n         (rst_n),
@@ -208,11 +323,20 @@ module TopDebug(
         .dmem_rd_data  (dmem_rd_data),
 
         .dbg_pc        (dbg_pc),
-        .rst_led_debug (big_led[0]),
-        .imem_dbg_led  (big_led[7])
+        .rst_led_debug (rst_led_debug),
+        .imem_dbg_led  (imem_dbg_led)
     );
 
-    // 5. VGA Controller (Runs at 25MHz)
+    assign big_led[0] = rst_led_debug;
+    assign big_led[1] = runner_busy;
+    assign big_led[2] = parser_busy;
+    assign big_led[3] = scan_seen;
+    assign big_led[4] = parser_done;
+    assign big_led[5] = parser_ok;
+    assign big_led[6] = runner_done_pulse;
+    assign big_led[7] = imem_dbg_led;
+
+    // 8. VGA Controller (100MHz clock, internal 25MHz pixel enable)
     wire [6:0] vga_char_col;
     wire [4:0] vga_char_row;
     wire [11:0] vga_char_index;
@@ -221,13 +345,29 @@ module TopDebug(
                                (read_row_sum - TEXT_ROWS) :
                                read_row_sum[4:0];
     wire [11:0] read_addr = row_base(read_phys_row) + vga_char_col;
-    wire [7:0] vga_char_ascii = (vga_char_col < line_len[read_phys_row]) ? vga_chars[read_addr] : 8'h20;
+    reg [11:0] vga_read_addr;
+    reg [6:0]  vga_read_col;
+    reg [4:0]  vga_read_phys_row;
+    reg [7:0]  vga_char_ascii;
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            vga_read_addr <= 12'd0;
+            vga_read_col <= 7'd0;
+            vga_read_phys_row <= 5'd0;
+            vga_char_ascii <= 8'h20;
+        end else begin
+            vga_read_addr <= read_addr;
+            vga_read_col <= vga_char_col;
+            vga_read_phys_row <= read_phys_row;
+            vga_char_ascii <= (vga_read_col < line_len[vga_read_phys_row]) ? vga_chars[vga_read_addr] : 8'h20;
+        end
+    end
 
     vga_640x480 #(
         .MAX_LENGTH(VGA_LENGTH)
-    )
-    u_vga (
-        .vga_clk         (cpu_clk),
+    ) u_vga (
+        .vga_clk         (clk),
         .rst_n           (rst_n),
         .char_ascii_code (vga_char_ascii),
         .char_length     (char_length),
@@ -241,7 +381,7 @@ module TopDebug(
         .vga_vsync       (vga_vsync)
     );
 
-    // 6. Keyboard
+    // 9. Keyboard
     ps2_keyboard u_keyboard (
         .clk        (clk),
         .rst_n      (rst_n),

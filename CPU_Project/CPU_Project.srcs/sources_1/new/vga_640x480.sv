@@ -11,8 +11,8 @@ module vga_640x480 #(
     output wire [4:0]  char_row,
     output wire [11:0] char_index,
 
-    output wire        vga_hsync,
-    output wire        vga_vsync,
+    output reg         vga_hsync,
+    output reg         vga_vsync,
     output reg  [3:0]  vga_red,
     output reg  [3:0]  vga_green,
     output reg  [3:0]  vga_blue
@@ -34,7 +34,9 @@ module vga_640x480 #(
 
     reg [9:0] h_cnt;
     reg [9:0] v_cnt;
+    reg [1:0] pixel_div;
 
+    wire pixel_tick = (pixel_div == 2'd3);
     wire video_active;
     wire [7:0] current_ascii;
     wire [7:0] font_bits;
@@ -44,7 +46,7 @@ module vga_640x480 #(
     assign video_active = (h_cnt < H_ACTIVE) && (v_cnt < V_ACTIVE);
     assign char_col = h_cnt[9:3];
     assign char_row = v_cnt[8:4];
-    assign char_index = char_row * TEXT_COLS + char_col;
+    assign char_index = {1'b0, char_row, 6'b0} + {3'b000, char_row, 4'b0} + {5'b00000, char_col};
     assign font_bit = 3'd7 - h_cnt[2:0];
     assign pixel_on = video_active && font_bits[font_bit];
 
@@ -58,37 +60,43 @@ module vga_640x480 #(
 
     always @(posedge vga_clk or negedge rst_n) begin
         if (!rst_n) begin
+            pixel_div <= 2'd0;
             h_cnt <= 10'd0;
             v_cnt <= 10'd0;
+            vga_hsync <= 1'b1;
+            vga_vsync <= 1'b1;
+            vga_red <= 4'h0;
+            vga_green <= 4'h0;
+            vga_blue <= 4'h0;
         end else begin
-            if (h_cnt == H_TOTAL - 1) begin
-                h_cnt <= 10'd0;
+            pixel_div <= pixel_div + 2'd1;
 
-                if (v_cnt == V_TOTAL - 1)
-                    v_cnt <= 10'd0;
-                else
-                    v_cnt <= v_cnt + 10'd1;
-            end else begin
-                h_cnt <= h_cnt + 10'd1;
+            if (pixel_tick) begin
+                vga_hsync <= ~((h_cnt >= H_ACTIVE + H_FRONT) &&
+                               (h_cnt <  H_ACTIVE + H_FRONT + H_SYNC));
+                vga_vsync <= ~((v_cnt >= V_ACTIVE + V_FRONT) &&
+                               (v_cnt <  V_ACTIVE + V_FRONT + V_SYNC));
+
+                if (pixel_on) begin
+                    vga_red <= 4'hF;
+                    vga_green <= 4'hF;
+                    vga_blue <= 4'hF;
+                end else begin
+                    vga_red <= 4'h0;
+                    vga_green <= 4'h0;
+                    vga_blue <= 4'h0;
+                end
+
+                if (h_cnt == H_TOTAL - 1) begin
+                    h_cnt <= 10'd0;
+                    if (v_cnt == V_TOTAL - 1)
+                        v_cnt <= 10'd0;
+                    else
+                        v_cnt <= v_cnt + 10'd1;
+                end else begin
+                    h_cnt <= h_cnt + 10'd1;
+                end
             end
-        end
-    end
-
-    assign vga_hsync = ~((h_cnt >= H_ACTIVE + H_FRONT) &&
-                         (h_cnt <  H_ACTIVE + H_FRONT + H_SYNC));
-
-    assign vga_vsync = ~((v_cnt >= V_ACTIVE + V_FRONT) &&
-                         (v_cnt <  V_ACTIVE + V_FRONT + V_SYNC));
-
-    always @(*) begin
-        if (pixel_on) begin
-            vga_red   = 4'hF;
-            vga_green = 4'hF;
-            vga_blue  = 4'hF;
-        end else begin
-            vga_red   = 4'h0;
-            vga_green = 4'h0;
-            vga_blue  = 4'h0;
         end
     end
 

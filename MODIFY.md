@@ -40,3 +40,18 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：新增每行有效长度记录，Enter 会将写入位置移动到下一行行首；在最后一行回车或自动换行时通过环形行缓冲滚动到下一行。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/scan_to_ascii.sv`：将 Backspace 扫描码 `66` 转换为退格控制字符 `0x08`。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：增加退格处理逻辑，普通位置退格会减少当前行有效长度并回退一列，行首退格会回到上一行末尾并删除上一行最后一个字符。
+- 新增 `CPU_Project/CPU_Project.srcs/sources_1/new/line_decimal_parser.sv`：在键盘回车后逐字符解析当前输入行的 `n A B` 三个十进制数，输出给本地 CPU runner 使用。
+- 新增 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：实现键盘触发的 CPU 运行控制状态机，负责复位 CPU、写入 DMem 输入、读取汇编程序写入的 `x4/tp` 中 done 地址、等待程序完成并读取 Base+C 结果。
+- 新增 `CPU_Project/CPU_Project.srcs/sources_1/new/bcd_serializer.sv`：将本地 runner 读取到的 32 位结果转换为十进制 ASCII，并回写到 VGA 显示缓冲区。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：保留 UART 对指令存储器的烧写通路，但 CPU 运行控制、寄存器读取和数据存储器 debug 访问改为由键盘触发的本地 runner 驱动；输入行按回车解析并在 VGA 上显示结果。
+- 修改 `CPU_Project/CPU_Project.xpr`：加入 `line_decimal_parser.sv`、`local_diff_runner.sv` 和 `bcd_serializer.sv` 到 Vivado 工程源文件列表。
+- 重命名并修改 `CPU_Project/CPU_Project.srcs/sources_1/new/line_hex_parser.sv`：将键盘输入行从十进制解析改为十六进制解析，输入格式仍为 `n A B` 三段空格分隔字段，每段最多 8 个十六进制字符，通过移位拼接生成 32 位参数，避免十进制乘 10 逻辑导致综合复杂。
+- 重命名并修改 `CPU_Project/CPU_Project.srcs/sources_1/new/hex_serializer.sv`：将本地 runner 结果从十进制 BCD 回显改为十六进制 ASCII 回显，输出格式为 ` = 0x...`，通过 nibble 选择生成字符，避免除以 10 和取模逻辑。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：把当前行解析模块实例从 `line_decimal_parser` 改为 `line_hex_parser`，把结果回显模块从 `bcd_serializer` 改为 `hex_serializer`，使键盘本地测试流程统一使用十六进制输入和十六进制输出。
+- 修改 `CPU_Project/CPU_Project.xpr`：将工程源文件引用从 `line_decimal_parser.sv`、`bcd_serializer.sv` 替换为 `line_hex_parser.sv`、`hex_serializer.sv`，并移除旧文件的自动禁用引用。
+- 修改 `plan.md`：将键盘/VGA 本地测试计划更新为十六进制输入版本，明确输入格式、结果显示格式和不再使用十进制乘除硬件逻辑。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：为外部复位增加 100MHz 主时钟域同步释放逻辑，按下复位时仍异步拉低，释放时避免不同模块在不同时刻脱离复位导致 VGA 状态不稳定。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：VGA 控制器改接 100MHz 主时钟，不再使用逻辑分频得到的 `cpu_clk` 作为 VGA 时钟；同时为 VGA 字符读取增加地址寄存和字符寄存，降低字符缓冲到像素输出的组合路径长度。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/vga_640x480.sv`：在模块内部用 2 位计数器产生 25MHz 像素使能，水平/垂直计数器只在像素使能时前进，并将 `vga_hsync`、`vga_vsync` 和 RGB 颜色信号改为寄存输出，减少板上 VGA 同步信号毛刺。
+- 修改 `CPU_Project/CPU_Project.srcs/constrs_1/TopDebug.xdc`：为 `clk` 增加 100MHz `create_clock` 约束，使 Vivado 按真实主时钟优化 VGA 和顶层时序路径。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/char_font_rom.sv`：补充 ASCII `=` 的点阵字形，避免 `hex_serializer` 输出结果前缀中的等号落入默认字形而在 VGA 上显示成问号。
