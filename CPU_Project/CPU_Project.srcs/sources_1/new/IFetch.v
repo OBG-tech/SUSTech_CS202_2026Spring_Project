@@ -14,7 +14,7 @@ module IFetch(
     output [31:0] pc_out,
     output [31:0] pc_plus4,
 
-    // Debug-visible fetch PC
+    // Debug-visible executing PC
     output [31:0] pc_dbg,
 
     // Debug/control
@@ -90,7 +90,7 @@ module IFetch(
     assign inst         = flush ? INST_NOP : imem_inst;
     assign pc_out       = inst_pc;
     assign pc_plus4     = inst_pc + 32'd4;
-    assign pc_dbg       = fetch_pc;
+    assign pc_dbg       = inst_pc;
     assign dbg_inst_led = (dbg_inst != 32'h0000_0000);
 
 endmodule

@@ -180,6 +180,13 @@ module char_font_rom(
                     default: font_row = 8'b00000000;
                 endcase
             end
+            7'h3D: begin
+                case (glyph_row)
+                    3'd2: font_row = 8'b01111110;
+                    3'd4: font_row = 8'b01111110;
+                    default: font_row = 8'b00000000;
+                endcase
+            end
             7'h41: begin
                 case (glyph_row)
                     3'd0: font_row = 8'b00011000;
