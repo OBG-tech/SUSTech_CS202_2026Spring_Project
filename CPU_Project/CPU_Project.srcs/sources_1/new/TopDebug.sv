@@ -18,8 +18,9 @@ module TopDebug(
 );
 
     wire rst_n;
-
+    parameter VGA_LENGTH = 1023;
     assign rst_n = rst_n_bottom;
+    wire [11:0] char_length;
 
     // 1. Clock Divider (100MHz -> 25MHz)
     wire cpu_clk;
@@ -51,9 +52,12 @@ module TopDebug(
     wire [7:0]  scan_code;
     wire        scan_ready;
     wire [7:0]  ascii_char;
-    wire [7:0]  vga_chars [0:0];
+    wire [7:0]  vga_chars [0:VGA_LENGTH-1];
 
-    assign vga_chars[0] = ascii_char;
+    assign vga_chars[0] = 65; // ASCII 'A' for testing
+    assign vga_chars[1] = 66; // ASCII 'B' for testing
+    assign vga_chars[2] = 67; // ASCII 'C' for testing
+    assign char_length = 12'd3;
 
     // 3. UART Debug Module (Runs at 100MHz)
     UartDebugModule u_uart_debug (
@@ -114,10 +118,14 @@ module TopDebug(
     );
 
     // 5. VGA Controller (Runs at 25MHz)
-    vga_640x480 u_vga (
+    vga_640x480 #(
+        .MAX_LENGTH(VGA_LENGTH)
+    )
+    u_vga (
         .vga_clk         (cpu_clk),
         .rst_n           (rst_n),
         .char_ascii_code (vga_chars),
+        .char_length     (char_length),
         .vga_red         (vga_red),
         .vga_green       (vga_green),
         .vga_blue        (vga_blue),
