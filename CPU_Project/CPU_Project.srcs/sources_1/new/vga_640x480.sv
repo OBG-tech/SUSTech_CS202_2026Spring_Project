@@ -5,8 +5,11 @@ module vga_640x480 #(
 )(
     input  wire        vga_clk,
     input  wire        rst_n,
-    input  wire [7:0]  char_ascii_code [0:MAX_LENGTH-1],
+    input  wire [7:0]  char_ascii_code,
     input  wire [11:0] char_length,
+    output wire [6:0]  char_col,
+    output wire [4:0]  char_row,
+    output wire [11:0] char_index,
 
     output wire        vga_hsync,
     output wire        vga_vsync,
@@ -33,9 +36,6 @@ module vga_640x480 #(
     reg [9:0] v_cnt;
 
     wire video_active;
-    wire [6:0] char_col;
-    wire [4:0] char_row;
-    wire [11:0] char_index;
     wire [7:0] current_ascii;
     wire [7:0] font_bits;
     wire [2:0] font_bit;
@@ -48,7 +48,7 @@ module vga_640x480 #(
     assign font_bit = 3'd7 - h_cnt[2:0];
     assign pixel_on = video_active && font_bits[font_bit];
 
-    assign current_ascii = ((char_index < MAX_LENGTH) && (char_index < char_length)) ? char_ascii_code[char_index] : 8'h20;
+    assign current_ascii = ((char_index < MAX_LENGTH) && (char_index < char_length)) ? char_ascii_code : 8'h20;
 
     char_font_rom u_char_font_rom (
         .ascii_code(current_ascii[6:0]),

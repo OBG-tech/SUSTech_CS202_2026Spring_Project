@@ -18,9 +18,16 @@ module TopDebug(
 );
 
     wire rst_n;
-    parameter VGA_LENGTH = 1023;
+    parameter TEXT_COLS = 80;
+    parameter TEXT_ROWS = 30;
+    parameter VGA_LENGTH = TEXT_COLS * TEXT_ROWS;
+    localparam [11:0] VGA_CAPACITY = VGA_LENGTH;
     assign rst_n = rst_n_bottom;
     wire [11:0] char_length;
+    reg [4:0]  top_row;
+    reg [4:0]  write_row;
+    reg [6:0]  write_col;
+    assign char_length = VGA_CAPACITY;
 
     // 1. Clock Divider (100MHz -> 25MHz)
     wire cpu_clk;
@@ -52,12 +59,100 @@ module TopDebug(
     wire [7:0]  scan_code;
     wire        scan_ready;
     wire [7:0]  ascii_char;
-    wire [7:0]  vga_chars [0:VGA_LENGTH-1];
+    wire        ascii_valid;
+    (* ram_style = "distributed" *) reg [7:0] vga_chars [0:VGA_LENGTH-1];
+    reg [6:0] line_len [0:TEXT_ROWS-1];
 
-    assign vga_chars[0] = 65; // ASCII 'A' for testing
-    assign vga_chars[1] = 66; // ASCII 'B' for testing
-    assign vga_chars[2] = 67; // ASCII 'C' for testing
-    assign char_length = 12'd3;
+    function [11:0] row_base;
+        input [4:0] row;
+        begin
+            row_base = {1'b0, row, 6'b0} + {3'b000, row, 4'b0};
+        end
+    endfunction
+
+    wire [5:0] write_row_sum = top_row + write_row;
+    wire [4:0] write_phys_row = (write_row_sum >= TEXT_ROWS) ?
+                                (write_row_sum - TEXT_ROWS) :
+                                write_row_sum[4:0];
+    wire [5:0] next_write_row_sum = top_row + write_row + 6'd1;
+    wire [4:0] next_write_phys_row = (next_write_row_sum >= TEXT_ROWS) ?
+                                     (next_write_row_sum - TEXT_ROWS) :
+                                     next_write_row_sum[4:0];
+    wire [4:0] next_top_row = (top_row == TEXT_ROWS - 1) ? 5'd0 : top_row + 5'd1;
+    wire [4:0] prev_write_row = (write_row == 5'd0) ? 5'd0 : write_row - 5'd1;
+    wire [5:0] prev_write_row_sum = top_row + prev_write_row;
+    wire [4:0] prev_write_phys_row = (prev_write_row_sum >= TEXT_ROWS) ?
+                                     (prev_write_row_sum - TEXT_ROWS) :
+                                     prev_write_row_sum[4:0];
+    wire [6:0] prev_line_len = line_len[prev_write_phys_row];
+    wire [11:0] write_addr = row_base(write_phys_row) + write_col;
+
+    integer line_i;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            top_row <= 5'd0;
+            write_row <= 5'd0;
+            write_col <= 7'd0;
+            for (line_i = 0; line_i < TEXT_ROWS; line_i = line_i + 1)
+                line_len[line_i] <= 7'd0;
+        end else if (ascii_valid) begin
+            if (ascii_char == 8'h08) begin
+                if (write_col != 7'd0) begin
+                    write_col <= write_col - 7'd1;
+                    line_len[write_phys_row] <= write_col - 7'd1;
+                end else if (write_row != 5'd0) begin
+                    write_row <= write_row - 5'd1;
+                    if (prev_line_len != 7'd0) begin
+                        write_col <= prev_line_len - 7'd1;
+                        line_len[prev_write_phys_row] <= prev_line_len - 7'd1;
+                    end else begin
+                        write_col <= 7'd0;
+                    end
+                end
+            end else if (ascii_char == 8'h0A) begin
+                if (write_row == TEXT_ROWS - 1) begin
+                    top_row <= next_top_row;
+                    write_row <= TEXT_ROWS - 1;
+                    write_col <= 7'd0;
+                    line_len[top_row] <= 7'd0;
+                end else begin
+                    write_row <= write_row + 5'd1;
+                    write_col <= 7'd0;
+                    line_len[next_write_phys_row] <= 7'd0;
+                end
+            end else begin
+                vga_chars[write_addr] <= ascii_char;
+                line_len[write_phys_row] <= write_col + 7'd1;
+
+                if (write_col == TEXT_COLS - 1) begin
+                    write_col <= 7'd0;
+                    if (write_row == TEXT_ROWS - 1) begin
+                        top_row <= next_top_row;
+                        write_row <= TEXT_ROWS - 1;
+                        line_len[top_row] <= 7'd0;
+                    end else begin
+                        write_row <= write_row + 5'd1;
+                        line_len[next_write_phys_row] <= 7'd0;
+                    end
+                end else begin
+                    write_col <= write_col + 7'd1;
+                end
+            end
+        end
+    end
+
+    //keyboard input debug
+    reg scan_seen;
+
+  always @(posedge clk or negedge rst_n) begin
+      if (!rst_n)
+          scan_seen <= 1'b0;
+      else if (scan_ready)
+          scan_seen <= 1'b1;
+  end
+
+  assign big_led[3] = scan_seen;
+  assign small_led[7:0] = scan_code;
 
     // 3. UART Debug Module (Runs at 100MHz)
     UartDebugModule u_uart_debug (
@@ -114,18 +209,31 @@ module TopDebug(
 
         .dbg_pc        (dbg_pc),
         .rst_led_debug (big_led[0]),
-        .imem_dbg_led  (small_led[0])
+        .imem_dbg_led  (big_led[7])
     );
 
     // 5. VGA Controller (Runs at 25MHz)
+    wire [6:0] vga_char_col;
+    wire [4:0] vga_char_row;
+    wire [11:0] vga_char_index;
+    wire [5:0] read_row_sum = top_row + vga_char_row;
+    wire [4:0] read_phys_row = (read_row_sum >= TEXT_ROWS) ?
+                               (read_row_sum - TEXT_ROWS) :
+                               read_row_sum[4:0];
+    wire [11:0] read_addr = row_base(read_phys_row) + vga_char_col;
+    wire [7:0] vga_char_ascii = (vga_char_col < line_len[read_phys_row]) ? vga_chars[read_addr] : 8'h20;
+
     vga_640x480 #(
         .MAX_LENGTH(VGA_LENGTH)
     )
     u_vga (
         .vga_clk         (cpu_clk),
         .rst_n           (rst_n),
-        .char_ascii_code (vga_chars),
+        .char_ascii_code (vga_char_ascii),
         .char_length     (char_length),
+        .char_col        (vga_char_col),
+        .char_row        (vga_char_row),
+        .char_index      (vga_char_index),
         .vga_red         (vga_red),
         .vga_green       (vga_green),
         .vga_blue        (vga_blue),
@@ -149,7 +257,7 @@ module TopDebug(
         .scan_code   (scan_code),
         .scan_ready  (scan_ready),
         .ascii_code  (ascii_char),
-        .ascii_valid ()
+        .ascii_valid (ascii_valid)
     );
 
 endmodule

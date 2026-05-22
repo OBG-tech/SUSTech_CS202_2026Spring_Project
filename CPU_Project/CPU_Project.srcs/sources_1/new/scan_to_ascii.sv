@@ -10,6 +10,8 @@ module scan_to_ascii(
 );
 
     reg break_code;
+    reg extended_code;
+    reg [255:0] key_down;
     reg [7:0] mapped_ascii;
 
     always @(*) begin
@@ -51,32 +53,50 @@ module scan_to_ascii(
             8'h3E: mapped_ascii = "8";
             8'h46: mapped_ascii = "9";
             8'h29: mapped_ascii = " ";
+            8'h5A: mapped_ascii = 8'h0A;
+            8'h66: mapped_ascii = 8'h08;
+            8'h0E: mapped_ascii = "`";
             8'h4E: mapped_ascii = "-";
+            8'h55: mapped_ascii = "=";
+            8'h54: mapped_ascii = "[";
+            8'h5B: mapped_ascii = "]";
+            8'h5D: mapped_ascii = "\\";
+            8'h4C: mapped_ascii = ";";
+            8'h52: mapped_ascii = "'";
+            8'h41: mapped_ascii = ",";
             8'h49: mapped_ascii = ".";
             8'h4A: mapped_ascii = "/";
-            8'h4C: mapped_ascii = ":";
             default: mapped_ascii = 8'h00;
         endcase
     end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            break_code  <= 1'b0;
-            ascii_code  <= " ";
-            ascii_valid <= 1'b0;
+            break_code   <= 1'b0;
+            extended_code <= 1'b0;
+            key_down     <= 256'd0;
+            ascii_code   <= " ";
+            ascii_valid  <= 1'b0;
         end else begin
             ascii_valid <= 1'b0;
 
             if (scan_ready) begin
-                if (scan_code == 8'hF0) begin
+                if (scan_code == 8'hE0) begin
+                    extended_code <= 1'b1;
+                end else if (scan_code == 8'hF0) begin
                     break_code <= 1'b1;
-                end else if (scan_code == 8'hE0) begin
-                    break_code <= 1'b0;
                 end else if (break_code) begin
+                    key_down[scan_code] <= 1'b0;
                     break_code <= 1'b0;
-                end else if (mapped_ascii != 8'h00) begin
-                    ascii_code  <= mapped_ascii;
-                    ascii_valid <= 1'b1;
+                    extended_code <= 1'b0;
+                end else begin
+                    if (!extended_code && (mapped_ascii != 8'h00) && !key_down[scan_code]) begin
+                        ascii_code  <= mapped_ascii;
+                        ascii_valid <= 1'b1;
+                    end
+                    if (!extended_code && (mapped_ascii != 8'h00))
+                        key_down[scan_code] <= 1'b1;
+                    extended_code <= 1'b0;
                 end
             end
         end
