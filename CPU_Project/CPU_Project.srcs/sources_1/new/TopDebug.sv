@@ -6,6 +6,8 @@ module TopDebug(
     input  uart_rx,
     input  ps2_clk,
     input  ps2_data,
+    input  [7:0] big_switch,
+    input  [7:0] small_switch,
 
     output wire [3:0] vga_red,
     output wire [3:0] vga_green,
@@ -83,15 +85,24 @@ module TopDebug(
     wire        runner_dmem_wr_en;
     wire [31:0] runner_dmem_dbg_addr;
     wire [31:0] runner_dmem_wr_data;
+    reg [1:0]   big_switch0_sync;
+    wire        local_mode = big_switch0_sync[1];
 
-    assign cpu_halt      = runner_cpu_halt;
-    assign cpu_step      = runner_cpu_step;
-    assign cpu_reset     = runner_cpu_reset;
-    assign dbg_reg_addr  = runner_dbg_reg_addr;
-    assign dmem_dbg_en   = runner_dmem_dbg_en;
-    assign dmem_wr_en    = runner_dmem_wr_en;
-    assign dmem_dbg_addr = runner_dmem_dbg_addr;
-    assign dmem_wr_data  = runner_dmem_wr_data;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            big_switch0_sync <= 2'b00;
+        else
+            big_switch0_sync <= {big_switch0_sync[0], big_switch[0]};
+    end
+
+    assign cpu_halt      = local_mode ? runner_cpu_halt      : uart_cpu_halt;
+    assign cpu_step      = local_mode ? runner_cpu_step      : uart_cpu_step;
+    assign cpu_reset     = local_mode ? runner_cpu_reset     : uart_cpu_reset;
+    assign dbg_reg_addr  = local_mode ? runner_dbg_reg_addr  : uart_dbg_reg_addr;
+    assign dmem_dbg_en   = local_mode ? runner_dmem_dbg_en   : uart_dmem_dbg_en;
+    assign dmem_wr_en    = local_mode ? runner_dmem_wr_en    : uart_dmem_wr_en;
+    assign dmem_dbg_addr = local_mode ? runner_dmem_dbg_addr : uart_dmem_dbg_addr;
+    assign dmem_wr_data  = local_mode ? runner_dmem_wr_data  : uart_dmem_wr_data;
 
     // 3. Keyboard and display text buffer
     wire [7:0] scan_code;
@@ -104,13 +115,35 @@ module TopDebug(
     wire       display_valid = result_valid ? 1'b1 : ascii_valid;
     wire [7:0] display_char = result_valid ? result_ascii : ascii_char;
 
-    (* ram_style = "distributed" *) reg [7:0] vga_chars [0:VGA_LENGTH-1];
+    (* ram_style = "block" *) reg [7:0] vga_chars [0:VGA_LENGTH-1];
     reg [6:0] line_len [0:TEXT_ROWS-1];
+    (* ram_style = "distributed" *) reg [7:0] input_line_chars [0:TEXT_COLS-1];
+    reg [6:0] input_line_len;
+    reg [6:0] parse_line_len;
+    reg       parse_start_pending;
 
     function [11:0] row_base;
         input [4:0] row;
         begin
             row_base = {1'b0, row, 6'b0} + {3'b000, row, 4'b0};
+        end
+    endfunction
+
+    function [7:0] uart_mode_char;
+        input [6:0] col;
+        begin
+            case (col)
+                7'd0: uart_mode_char = "U";
+                7'd1: uart_mode_char = "A";
+                7'd2: uart_mode_char = "R";
+                7'd3: uart_mode_char = "T";
+                7'd4: uart_mode_char = " ";
+                7'd5: uart_mode_char = "M";
+                7'd6: uart_mode_char = "O";
+                7'd7: uart_mode_char = "D";
+                7'd8: uart_mode_char = "E";
+                default: uart_mode_char = " ";
+            endcase
         end
     endfunction
 
@@ -139,7 +172,7 @@ module TopDebug(
             write_col <= 7'd0;
             for (line_i = 0; line_i < TEXT_ROWS; line_i = line_i + 1)
                 line_len[line_i] <= 7'd0;
-        end else if (display_valid) begin
+        end else if (local_mode && display_valid) begin
             if (display_char == 8'h08) begin
                 if (write_col != 7'd0) begin
                     write_col <= write_col - 7'd1;
@@ -185,19 +218,32 @@ module TopDebug(
         end
     end
 
-    // 4. Parse current hex line on Enter, then run CPU locally
-    wire parse_start = ascii_valid && (ascii_char == 8'h0A);
-    reg [4:0] parse_row;
     always @(posedge clk or negedge rst_n) begin
-        if (!rst_n)
-            parse_row <= 5'd0;
-        else if (parse_start)
-            parse_row <= write_phys_row;
+        if (!rst_n) begin
+            input_line_len <= 7'd0;
+            parse_line_len <= 7'd0;
+            parse_start_pending <= 1'b0;
+        end else begin
+            parse_start_pending <= 1'b0;
+            if (local_mode && ascii_valid) begin
+                if (ascii_char == 8'h08) begin
+                    if (input_line_len != 7'd0)
+                        input_line_len <= input_line_len - 7'd1;
+                end else if (ascii_char == 8'h0A) begin
+                    parse_line_len <= input_line_len;
+                    input_line_len <= 7'd0;
+                    parse_start_pending <= 1'b1;
+                end else if (input_line_len < TEXT_COLS) begin
+                    input_line_chars[input_line_len] <= ascii_char;
+                    input_line_len <= input_line_len + 7'd1;
+                end
+            end
+        end
     end
 
+    // 4. Parse current hex line on Enter, then run CPU locally
     wire [6:0] parser_col;
-    wire [11:0] parser_addr = row_base(parse_row) + parser_col;
-    wire [7:0] parser_ascii = vga_chars[parser_addr];
+    wire [7:0] parser_ascii = input_line_chars[parser_col];
     wire parser_busy;
     wire parser_done;
     wire parser_ok;
@@ -211,8 +257,8 @@ module TopDebug(
     line_hex_parser u_line_hex_parser (
         .clk        (clk),
         .rst_n      (rst_n),
-        .start      (parse_start && !parser_busy && !runner_busy),
-        .line_len   (line_len[write_phys_row]),
+        .start      (parse_start_pending && !parser_busy && !runner_busy),
+        .line_len   (parse_line_len),
         .char_col   (parser_col),
         .char_ascii (parser_ascii),
         .busy       (parser_busy),
@@ -226,7 +272,7 @@ module TopDebug(
     local_diff_runner u_local_diff_runner (
         .clk            (clk),
         .rst_n          (rst_n),
-        .start          (parser_done && parser_ok && !runner_busy),
+        .start          (local_mode && parser_done && parser_ok && !runner_busy),
         .num_n          (num_n),
         .num_a          (num_a),
         .num_b          (num_b),
@@ -257,14 +303,6 @@ module TopDebug(
     );
 
     // 5. Keyboard input debug
-    reg scan_seen;
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n)
-            scan_seen <= 1'b0;
-        else if (scan_ready)
-            scan_seen <= 1'b1;
-    end
-
     assign small_led[7:0] = scan_code;
 
     // 6. UART debug module: keep UART instruction-memory programming path only
@@ -330,7 +368,7 @@ module TopDebug(
     assign big_led[0] = rst_led_debug;
     assign big_led[1] = runner_busy;
     assign big_led[2] = parser_busy;
-    assign big_led[3] = scan_seen;
+    assign big_led[3] = local_mode;
     assign big_led[4] = parser_done;
     assign big_led[5] = parser_ok;
     assign big_led[6] = runner_done_pulse;
@@ -347,6 +385,7 @@ module TopDebug(
     wire [11:0] read_addr = row_base(read_phys_row) + vga_char_col;
     reg [11:0] vga_read_addr;
     reg [6:0]  vga_read_col;
+    reg [4:0]  vga_read_row;
     reg [4:0]  vga_read_phys_row;
     reg [7:0]  vga_char_ascii;
 
@@ -354,13 +393,18 @@ module TopDebug(
         if (!rst_n) begin
             vga_read_addr <= 12'd0;
             vga_read_col <= 7'd0;
+            vga_read_row <= 5'd0;
             vga_read_phys_row <= 5'd0;
             vga_char_ascii <= 8'h20;
         end else begin
             vga_read_addr <= read_addr;
             vga_read_col <= vga_char_col;
+            vga_read_row <= vga_char_row;
             vga_read_phys_row <= read_phys_row;
-            vga_char_ascii <= (vga_read_col < line_len[vga_read_phys_row]) ? vga_chars[vga_read_addr] : 8'h20;
+            if (!local_mode)
+                vga_char_ascii <= (vga_read_row == 5'd0) ? uart_mode_char(vga_read_col) : 8'h20;
+            else
+                vga_char_ascii <= (vga_read_col < line_len[vga_read_phys_row]) ? vga_chars[vga_read_addr] : 8'h20;
         end
     end
 

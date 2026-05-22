@@ -55,3 +55,10 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/vga_640x480.sv`：在模块内部用 2 位计数器产生 25MHz 像素使能，水平/垂直计数器只在像素使能时前进，并将 `vga_hsync`、`vga_vsync` 和 RGB 颜色信号改为寄存输出，减少板上 VGA 同步信号毛刺。
 - 修改 `CPU_Project/CPU_Project.srcs/constrs_1/TopDebug.xdc`：为 `clk` 增加 100MHz `create_clock` 约束，使 Vivado 按真实主时钟优化 VGA 和顶层时序路径。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/char_font_rom.sv`：补充 ASCII `=` 的点阵字形，避免 `hex_serializer` 输出结果前缀中的等号落入默认字形而在 VGA 上显示成问号。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：使用 `big_switch[0]` 作为模式选择输入，经 100MHz 主时钟双触发同步后，在 UART 差分测试模式和键盘/VGA 本地模式之间切换 CPU 运行控制、寄存器 debug 地址和数据存储器 debug 访问通路。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：保留指令存储器 debug 烧写通路始终由 UART 驱动；本地 runner 的启动条件增加 `local_mode` 门控，避免 UART 模式下键盘回车抢占 CPU debug 控制。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：将 `big_led[3]` 改为模式指示灯，低电平表示 UART 差分测试模式，高电平表示键盘/VGA 本地模式，同时保留 `small_led[7:0]` 显示键盘扫描码，并移除原 `scan_seen` 调试寄存器。
+- 修改 `CPU_Project/CPU_Project.srcs/constrs_1/TopDebug.xdc`：移除旧的独立 `mode_switch` 约束，改为使用已有 `big_switch[0]` 管脚作为模式选择输入。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：将 2400×8 的 VGA 字符缓冲 `vga_chars` 从强制 distributed RAM 改为 block RAM，减少 Slice LUT 占用。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：新增当前键盘输入行的小缓冲 `input_line_chars`，回车时用该缓冲触发 `line_hex_parser`，避免解析器再组合读取整屏 VGA 字符缓冲，使大缓冲可以推断为 BRAM。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：在 UART 差分测试模式下，VGA 不再读取键盘字符缓冲，而是在第一行固定输出 `UART MODE`，其余位置显示空格。
