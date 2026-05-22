@@ -4,8 +4,8 @@ module local_diff_runner #(
     parameter BASE_ADDR = 32'h0000_4000,
     parameter MEM_WAIT_CYCLES = 20,
     parameter WARMUP_CYCLES = 64,
-    parameter DONE_PC_OFFSET = 32'd4,
-    parameter DONE_SETTLE_CYCLES = 16
+    parameter DONE_PC_OFFSET = 32'd0,
+    parameter DONE_SETTLE_CYCLES = 64
 )(
     input  wire        clk,
     input  wire        rst_n,
@@ -52,6 +52,7 @@ module local_diff_runner #(
     localparam S_READ_C     = 5'd20;
     localparam S_WAIT_C     = 5'd21;
     localparam S_LATCH      = 5'd22;
+    localparam S_RESET2     = 5'd23;
 
     reg [4:0] state;
     reg [15:0] wait_cnt;
@@ -80,7 +81,7 @@ module local_diff_runner #(
             end
         endcase
 
-        if (state == S_RESET)
+        if ((state == S_RESET) || (state == S_RESET2))
             cpu_reset = 1'b1;
 
         if ((state == S_READ_TP) || (state == S_WAIT_TP))
@@ -235,9 +236,13 @@ module local_diff_runner #(
 
                 S_WAIT_N: begin
                     if (wait_cnt == 16'd0)
-                        state <= S_RELEASE2;
+                        state <= S_RESET2;
                     else
                         wait_cnt <= wait_cnt - 16'd1;
+                end
+
+                S_RESET2: begin
+                    state <= S_RELEASE2;
                 end
 
                 S_RELEASE2: begin

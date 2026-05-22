@@ -62,3 +62,6 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：将 2400×8 的 VGA 字符缓冲 `vga_chars` 从强制 distributed RAM 改为 block RAM，减少 Slice LUT 占用。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：新增当前键盘输入行的小缓冲 `input_line_chars`，回车时用该缓冲触发 `line_hex_parser`，避免解析器再组合读取整屏 VGA 字符缓冲，使大缓冲可以推断为 BRAM。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：在 UART 差分测试模式下，VGA 不再读取键盘字符缓冲，而是在第一行固定输出 `UART MODE`，其余位置显示空格。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/IFetch.v`：将 debug PC 输出从预取阶段的 `fetch_pc` 改为当前执行指令对应的 `inst_pc`，避免串口差分测试工具或本地 runner 在分支/跳转预取经过 done 地址时过早判断程序完成。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：由于 `dbg_pc` 已改为执行 PC，本地 runner 不再给 `x4/tp` 中的 done 地址额外加 4，同时把 done 后稳定等待从 16 个 100MHz 周期增加到 64 个周期，确保 Base+C 结果写入后再读取。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：在写完真实 `n/A/B` 后增加第二次 CPU reset，再释放 CPU 从 init 重新读取真实 `n`，避免 CPU 被 halt 在 wait_loop 分支后的错误位置时继续使用旧 sentinel，导致 case=1 落到默认 done 输出 0。
