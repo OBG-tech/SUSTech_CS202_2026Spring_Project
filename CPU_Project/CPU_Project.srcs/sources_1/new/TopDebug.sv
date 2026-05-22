@@ -85,7 +85,7 @@ module TopDebug(
     );
 
     // 4. CPU Top (Runs at CPU Clock)
-    cpu_top u_cpu (
+    cpu_top_pipeline u_cpu (
         .clk           (cpu_clk),
         .rst_n         (rst_n),
 

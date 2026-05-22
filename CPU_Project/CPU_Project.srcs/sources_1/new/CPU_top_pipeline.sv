@@ -26,13 +26,19 @@ module cpu_top_pipeline(
     output wire [31:0] dmem_rd_data,
 
     // Debug: PC
-    output wire [31:0] dbg_pc
+    output wire [31:0] dbg_pc,
+
+    // debug led outputs
+    output wire        rst_led_debug,
+    output wire        imem_dbg_led
 );
 
     // ============================================================
     // Internal reset
     // ============================================================
     wire internal_rst_n = rst_n & ~cpu_reset;
+
+    assign rst_led_debug = internal_rst_n;
 
     // ============================================================
     // cpu_step synchronizer
@@ -77,7 +83,8 @@ module cpu_top_pipeline(
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
         .inst_wr_data  (inst_wr_data),
-        .inst_rd_data  (inst_rd_data)
+        .inst_rd_data  (inst_rd_data),
+        .dbg_inst_led  (imem_dbg_led)
     );
 
     assign dbg_pc = pc_out;
