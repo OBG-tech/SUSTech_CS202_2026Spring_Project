@@ -1,4 +1,6 @@
-module DataMem(
+module DataMem #(
+    parameter DEPTH = 512   // Number of 32-bit words (default 512 = 2KB)
+)(
     input wire clk,
     input wire rst_n,
 
@@ -17,24 +19,25 @@ module DataMem(
     output wire [31:0] dmem_rd_data
 );
 
-    // 1024 words = 4KB data memory
-    reg [31:0] mem [0:1023];
+    localparam ADDR_WIDTH = $clog2(DEPTH);
+
+    reg [31:0] mem [0:DEPTH-1];
 
     // Write logic (synchronous)
     always @(posedge clk) begin
         if (dmem_dbg_en) begin
             // Debug write
             if (dmem_wr_en)
-                mem[dmem_dbg_addr[11:2]] <= dmem_wr_data;
+                mem[dmem_dbg_addr[ADDR_WIDTH+1:2]] <= dmem_wr_data;
         end else begin
             // CPU write
             if (MemWrite)
-                mem[addr[11:2]] <= writeData;
+                mem[addr[ADDR_WIDTH+1:2]] <= writeData;
         end
     end
 
     // CPU read: combinational (async) for single-cycle
-    wire [31:0] word_data = mem[addr[11:2]];
+    wire [31:0] word_data = mem[addr[ADDR_WIDTH+1:2]];
     wire [7:0]  byte_data = (addr[1:0] == 2'b00) ? word_data[7:0]   :
                             (addr[1:0] == 2'b01) ? word_data[15:8]  :
                             (addr[1:0] == 2'b10) ? word_data[23:16] :
@@ -56,6 +59,6 @@ module DataMem(
     assign readData = load_data;
 
     // Debug read: combinational
-    assign dmem_rd_data = mem[dmem_dbg_addr[11:2]];
+    assign dmem_rd_data = mem[dmem_dbg_addr[ADDR_WIDTH+1:2]];
 
 endmodule

@@ -49,25 +49,48 @@ module TopDebug(
         .rst_n(rst_n),
         .clk_out(cpu_clk)
     );
+    wire cpu_single_clk
+        ClockDivider #(
+        .period(2)
+        ) u_clk_single (
+        .clk(clk),
+        .rst_n(rst_n),
+        .clk_out(cpu_single_clk)
+    );
+
 
     // 2. Debug interconnect signals
+    // --- Shared control bus (from UART or local runner) ---
     wire        cpu_halt;
     wire        cpu_step;
     wire        cpu_reset;
     wire [4:0]  dbg_reg_addr;
-    wire [31:0] dbg_reg_data;
     wire        inst_dbg_en;
     wire        inst_wr_en;
     wire [31:0] inst_dbg_addr;
     wire [31:0] inst_wr_data;
-    wire [31:0] inst_rd_data;
     wire        dmem_dbg_en;
     wire        dmem_wr_en;
     wire [31:0] dmem_dbg_addr;
     wire [31:0] dmem_wr_data;
+
+    // --- Per-CPU output signals ---
+    wire [31:0] single_dbg_reg_data, pipe_dbg_reg_data;
+    wire [31:0] single_inst_rd_data, pipe_inst_rd_data;
+    wire [31:0] single_dmem_rd_data, pipe_dmem_rd_data;
+    wire [31:0] single_dbg_pc,       pipe_dbg_pc;
+    wire        single_rst_led,      pipe_rst_led;
+    wire        single_imem_led,     pipe_imem_led;
+
+    // --- MUXed outputs (active CPU selected by cpu_sel) ---
+    wire [31:0] dbg_reg_data;
+    wire [31:0] inst_rd_data;
     wire [31:0] dmem_rd_data;
     wire [31:0] dbg_pc;
+    wire        rst_led_debug;
+    wire        imem_dbg_led;
 
+    // --- UART debug signals ---
     wire        uart_cpu_halt;
     wire        uart_cpu_step;
     wire        uart_cpu_reset;
@@ -77,6 +100,7 @@ module TopDebug(
     wire [31:0] uart_dmem_dbg_addr;
     wire [31:0] uart_dmem_wr_data;
 
+    // --- Local runner debug signals ---
     wire        runner_cpu_halt;
     wire        runner_cpu_step;
     wire        runner_cpu_reset;
@@ -85,16 +109,24 @@ module TopDebug(
     wire        runner_dmem_wr_en;
     wire [31:0] runner_dmem_dbg_addr;
     wire [31:0] runner_dmem_wr_data;
+
+    // --- Switch synchronizers ---
     reg [1:0]   big_switch0_sync;
     wire        local_mode = big_switch0_sync[1];
+    reg [1:0]   big_switch1_sync;
+    wire        cpu_sel = big_switch1_sync[1];  // 0=single-cycle, 1=pipeline
 
     always @(posedge clk or negedge rst_n) begin
-        if (!rst_n)
+        if (!rst_n) begin
             big_switch0_sync <= 2'b00;
-        else
+            big_switch1_sync <= 2'b01;  // Default: pipeline
+        end else begin
             big_switch0_sync <= {big_switch0_sync[0], big_switch[0]};
+            big_switch1_sync <= {big_switch1_sync[0], big_switch[1]};
+        end
     end
 
+    // --- Mode MUX: select control source ---
     assign cpu_halt      = local_mode ? runner_cpu_halt      : uart_cpu_halt;
     assign cpu_step      = local_mode ? runner_cpu_step      : uart_cpu_step;
     assign cpu_reset     = local_mode ? runner_cpu_reset     : uart_cpu_reset;
@@ -103,6 +135,30 @@ module TopDebug(
     assign dmem_wr_en    = local_mode ? runner_dmem_wr_en    : uart_dmem_wr_en;
     assign dmem_dbg_addr = local_mode ? runner_dmem_dbg_addr : uart_dmem_dbg_addr;
     assign dmem_wr_data  = local_mode ? runner_dmem_wr_data  : uart_dmem_wr_data;
+
+    // --- CPU select MUX: choose which CPU's outputs are visible ---
+    assign dbg_reg_data = cpu_sel ? pipe_dbg_reg_data : single_dbg_reg_data;
+    assign inst_rd_data = cpu_sel ? pipe_inst_rd_data : single_inst_rd_data;
+    assign dmem_rd_data = cpu_sel ? pipe_dmem_rd_data : single_dmem_rd_data;
+    assign dbg_pc       = cpu_sel ? pipe_dbg_pc       : single_dbg_pc;
+    assign rst_led_debug = cpu_sel ? pipe_rst_led     : single_rst_led;
+    assign imem_dbg_led  = cpu_sel ? pipe_imem_led    : single_imem_led;
+
+    // --- Cycle counters (count cpu_step ticks for each CPU) ---
+    reg [31:0] single_cycle_cnt;
+    reg [31:0] pipe_cycle_cnt;
+
+    always @(posedge cpu_clk or negedge rst_n) begin
+        if (!rst_n || cpu_reset) begin
+            single_cycle_cnt <= 32'd0;
+            pipe_cycle_cnt   <= 32'd0;
+        end else begin
+            if (cpu_step) begin
+                single_cycle_cnt <= single_cycle_cnt + 32'd1;
+                pipe_cycle_cnt   <= pipe_cycle_cnt   + 32'd1;
+            end
+        end
+    end
 
     // 3. Keyboard and display text buffer
     wire [7:0] scan_code;
@@ -334,8 +390,37 @@ module TopDebug(
         .dbg_pc        (dbg_pc)
     );
 
-    // 4. CPU Top (Runs at CPU Clock)
-    cpu_top_pipeline u_cpu (
+    // 7a. CPU Top - Single-Cycle (Runs at CPU Clock)
+    cpu_top u_cpu_single (
+        .clk           (cpu_single_clk),
+        .rst_n         (rst_n),
+
+        .cpu_halt      (cpu_halt),
+        .cpu_step      (cpu_step),
+        .cpu_reset     (cpu_reset),
+
+        .dbg_reg_addr  (dbg_reg_addr),
+        .dbg_reg_data  (single_dbg_reg_data),
+
+        .inst_dbg_en   (inst_dbg_en),
+        .inst_wr_en    (inst_wr_en),
+        .inst_dbg_addr (inst_dbg_addr),
+        .inst_wr_data  (inst_wr_data),
+        .inst_rd_data  (single_inst_rd_data),
+
+        .dmem_dbg_en   (dmem_dbg_en),
+        .dmem_wr_en    (dmem_wr_en),
+        .dmem_dbg_addr (dmem_dbg_addr),
+        .dmem_wr_data  (dmem_wr_data),
+        .dmem_rd_data  (single_dmem_rd_data),
+
+        .dbg_pc        (single_dbg_pc),
+        .rst_led_debug (single_rst_led),
+        .imem_dbg_led  (single_imem_led)
+    );
+
+    // 7b. CPU Top - Pipeline (Runs at CPU Clock)
+    cpu_top_pipeline u_cpu_pipe (
         .clk           (cpu_clk),
         .rst_n         (rst_n),
 
@@ -344,23 +429,23 @@ module TopDebug(
         .cpu_reset     (cpu_reset),
 
         .dbg_reg_addr  (dbg_reg_addr),
-        .dbg_reg_data  (dbg_reg_data),
+        .dbg_reg_data  (pipe_dbg_reg_data),
 
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
         .inst_wr_data  (inst_wr_data),
-        .inst_rd_data  (inst_rd_data),
+        .inst_rd_data  (pipe_inst_rd_data),
 
         .dmem_dbg_en   (dmem_dbg_en),
         .dmem_wr_en    (dmem_wr_en),
         .dmem_dbg_addr (dmem_dbg_addr),
         .dmem_wr_data  (dmem_wr_data),
-        .dmem_rd_data  (dmem_rd_data),
+        .dmem_rd_data  (pipe_dmem_rd_data),
 
-        .dbg_pc        (dbg_pc),
-        .rst_led_debug (rst_led_debug),
-        .imem_dbg_led  (imem_dbg_led)
+        .dbg_pc        (pipe_dbg_pc),
+        .rst_led_debug (pipe_rst_led),
+        .imem_dbg_led  (pipe_imem_led)
     );
 
     assign big_led[0] = rst_led_debug;
@@ -370,7 +455,7 @@ module TopDebug(
     assign big_led[4] = parser_done;
     assign big_led[5] = parser_ok;
     assign big_led[6] = runner_done_pulse;
-    assign big_led[7] = imem_dbg_led;
+    assign big_led[7] = cpu_sel;           // Show which CPU is active
 
     // 8. VGA Controller (100MHz clock, internal 25MHz pixel enable)
     wire [6:0] vga_char_col;
