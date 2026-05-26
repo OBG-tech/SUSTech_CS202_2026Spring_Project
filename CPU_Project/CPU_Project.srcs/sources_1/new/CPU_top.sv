@@ -220,6 +220,7 @@ module cpu_top(
         .MemWrite      (gated_MemWrite),
         .addr          (alu_result),
         .writeData     (reg_out2),
+        .load_funct3   (funct3),
         .readData      (mem_read_data),
         .dmem_dbg_en   (dmem_dbg_en),
         .dmem_wr_en    (dmem_wr_en),
