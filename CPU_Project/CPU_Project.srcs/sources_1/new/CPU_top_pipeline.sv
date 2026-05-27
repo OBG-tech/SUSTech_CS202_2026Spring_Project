@@ -60,9 +60,9 @@ module cpu_top_pipeline(
     wire        flush;
     wire [31:0] flush_target;
 
-    // Synchronous BRAM: load needs an extra stall cycle in MEM stage to wait for data
-    reg         mem_wait;
-    wire        global_stall = stall | mem_wait;
+    // Synchronous BRAM Wait logic
+    wire        mem_stall_req;
+    wire        global_stall = stall | mem_stall_req;
 
     // ============================================================
     //                    IF STAGE
@@ -236,7 +236,9 @@ module cpu_top_pipeline(
             ID_EX_JumpReg  <= 1'b0;
             ID_EX_WBSel   <= 2'b0;
         end else if (pipe_enable) begin
-            if (flush || global_stall) begin
+            if (mem_stall_req) begin
+                // Freeze ID_EX: do nothing, keep existing values
+            end else if (flush || stall) begin
                 ID_EX_RegWrite <= 1'b0;
                 ID_EX_MemWrite <= 1'b0;
                 ID_EX_MemRead  <= 1'b0;
@@ -396,8 +398,8 @@ module cpu_top_pipeline(
             EX_MEM_MemRead    <= 1'b0;
             EX_MEM_RegWrite   <= 1'b0;
             EX_MEM_WBSel     <= 2'b0;
-        end else if (pipe_enable && !mem_wait) begin
-            // Hold EX_MEM registers unchanged during mem_wait to keep the address stable
+        end else if (pipe_enable && !mem_stall_req) begin
+            // Hold EX_MEM registers unchanged during mem_stall_req to keep the address stable
             EX_MEM_alu_result <= ex_alu_result;
             EX_MEM_rs2_data   <= real_rs2;
             EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
@@ -424,8 +426,8 @@ module cpu_top_pipeline(
     // ============================================================
     wire [31:0] mem_read_data;
 
-    // Prevent duplicate writing in cycle 2 of mem_wait
-    wire mem_MemWrite_gated = EX_MEM_MemWrite & pipe_enable & ~mem_wait;
+    // Store does not stall, no gating needed beyond pipe_enable
+    wire mem_MemWrite_gated = EX_MEM_MemWrite & pipe_enable;
 
     DataMem u_data_memory(
         .clk           (clk),
@@ -463,8 +465,8 @@ module cpu_top_pipeline(
             MEM_WB_RegWrite   <= 1'b0;
             MEM_WB_WBSel     <= 2'b0;
         end else if (pipe_enable) begin
-            if (mem_wait) begin
-                // Cycle 1 of mem_wait: insert bubble, do not write to WB stage
+            if (mem_stall_req) begin
+                // Cycle 1 of load stall: insert bubble, do not write to WB stage
                 MEM_WB_RegWrite  <= 1'b0;
                 MEM_WB_rd        <= 5'b0;
                 MEM_WB_WBSel     <= 2'b0;
@@ -509,16 +511,15 @@ module cpu_top_pipeline(
 
     // ============================================================
     //  Synchronous BRAM Wait: load stalls for one cycle in MEM stage
-    //  Set mem_wait=1 when EX_MEM_MemRead=1, cleared on the next cycle.
-    //  store instructions do not need to wait.
     // ============================================================
+    reg mem_wait_q;
     always @(posedge clk or negedge internal_rst_n) begin
         if (!internal_rst_n)
-            mem_wait <= 1'b0;
+            mem_wait_q <= 1'b0;
         else if (pipe_enable)
-            mem_wait <= EX_MEM_MemRead & ~mem_wait;  // Stall for only 1 cycle
-        else
-            mem_wait <= 1'b0;
+            mem_wait_q <= mem_stall_req;
     end
+    
+    assign mem_stall_req = EX_MEM_MemRead & ~mem_wait_q;
 
 endmodule

@@ -1,5 +1,5 @@
 module DataMem #(
-    parameter DEPTH = 1024   // Number of 32-bit words (default 1024 = 4KB)
+    parameter DEPTH = 512
 )(
     input wire clk,
     input wire rst_n,
@@ -21,50 +21,44 @@ module DataMem #(
 
     localparam ADDR_WIDTH = $clog2(DEPTH);
 
-    // BRAM: Synchronous Dual-Port
+    // ========== 单端口 RAM + Mux ==========
     (* ram_style = "block" *) reg [31:0] mem [0:DEPTH-1];
 
-    // --- Port A: CPU Port (Synchronous Read/Write) ---
+    // Mux: debug mode 选 debug 端口，否则选 CPU 端口
+    wire [ADDR_WIDTH-1:0] ram_addr;
+    wire [31:0]           ram_din;
+    wire                  ram_we;
+
     wire [ADDR_WIDTH-1:0] cpu_addr = addr[ADDR_WIDTH+1:2];
-    reg [31:0] cpu_word_data;   // Register output for CPU read data
-
-    // Register load_funct3 and lower bits of address to ensure byte/half extension uses the address from the previous cycle
-    reg [2:0]  cpu_funct3_r;
-    reg [1:0]  cpu_addr_low_r;
-
-    always @(posedge clk) begin
-        // CPU Write (disabled during debug mode)
-        if (MemWrite && !dmem_dbg_en)
-            mem[cpu_addr] <= writeData;
-
-        // CPU Read: write-first behavior
-        if (MemWrite && !dmem_dbg_en)
-            cpu_word_data <= writeData;
-        else
-            cpu_word_data <= mem[cpu_addr];
-
-        // Register load_funct3 and address lower bits
-        cpu_funct3_r  <= load_funct3;
-        cpu_addr_low_r <= addr[1:0];
-    end
-
-    // --- Port B: Debug Port (Synchronous Read/Write) ---
     wire [ADDR_WIDTH-1:0] dbg_addr = dmem_dbg_addr[ADDR_WIDTH+1:2];
-    reg [31:0] dbg_word_data;   // Register output for debug read data
+
+    assign ram_addr = dmem_dbg_en ? dbg_addr      : cpu_addr;
+    assign ram_din  = dmem_dbg_en ? dmem_wr_data  : writeData;
+    assign ram_we   = dmem_dbg_en ? dmem_wr_en    : MemWrite;
+
+    // ========== 标准单端口 BRAM 模板（write-first）==========
+    reg [31:0] ram_dout;
 
     always @(posedge clk) begin
-        if (dmem_dbg_en) begin
-            if (dmem_wr_en) begin
-                mem[dbg_addr] <= dmem_wr_data;
-                dbg_word_data <= dmem_wr_data;  // write-first: readable immediately after writing
-            end else begin
-                dbg_word_data <= mem[dbg_addr];
-            end
+        if (ram_we) begin
+            mem[ram_addr] <= ram_din;
+            ram_dout <= ram_din;       // write-first
+        end else begin
+            ram_dout <= mem[ram_addr]; // read
         end
     end
 
-    // --- CPU Read Data: byte/half extension (using registered signals) ---
-    wire [31:0] word_data = cpu_word_data;
+    // ========== Register funct3 and addr lower bits ==========
+    reg [2:0] cpu_funct3_r;
+    reg [1:0] cpu_addr_low_r;
+
+    always @(posedge clk) begin
+        cpu_funct3_r   <= load_funct3;
+        cpu_addr_low_r <= addr[1:0];
+    end
+
+    // ========== Byte/Half extension ==========
+    wire [31:0] word_data = ram_dout;
 
     wire [7:0]  byte_data = (cpu_addr_low_r == 2'b00) ? word_data[7:0]   :
                             (cpu_addr_low_r == 2'b01) ? word_data[15:8]  :
@@ -84,9 +78,7 @@ module DataMem #(
         endcase
     end
 
-    assign readData = load_data;
-
-    // Debug read output
-    assign dmem_rd_data = dbg_word_data;
+    assign readData     = load_data;
+    assign dmem_rd_data = ram_dout;
 
 endmodule

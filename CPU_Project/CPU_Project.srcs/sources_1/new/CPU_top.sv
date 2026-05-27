@@ -220,8 +220,8 @@ module cpu_top(
     // Load Cycle 1 (MemRead && !load_pending): Freeze PC, stop instruction progression
     // Load Cycle 2 (load_pending): Keep PC frozen, release once data is returned
     // ============================================================
-    // Freeze PC when load enters cycle 1 or during load_pending
-    wire load_freeze = (MemRead & ~load_pending) | load_pending;
+    // Freeze PC when load enters cycle 1
+    wire load_freeze = (MemRead & ~load_pending);
     IFetch u_ifetch(
         .clk           (clk),
         .rst_n         (internal_rst_n),

@@ -52,20 +52,29 @@ module IFetch(
         endcase
     end
 
-    // imem is synchronous: inst returned after a clock edge belongs to the
-    // fetch_pc value presented before that edge.
+    reg [31:0] hold_inst;
+    reg use_hold;
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             fetch_pc <= 32'h0000_0000;
             inst_pc  <= 32'h0000_0000;
             flush    <= 1'b0;
+            use_hold <= 1'b0;
+            hold_inst <= 32'b0;
         end else if (!inst_dbg_en) begin
-            inst_pc <= fetch_pc;
-
             if (!cpu_halt) begin
+                inst_pc  <= fetch_pc;
                 fetch_pc <= next_fetch_pc;
                 flush    <= redirect;
+                use_hold <= 1'b0;
             end else begin
+                // When halted, do not advance fetch_pc or inst_pc.
+                // We must also hold the current instruction because imem will advance to fetch_pc.
+                if (!use_hold) begin
+                    use_hold <= 1'b1;
+                    hold_inst <= imem_inst;
+                end
                 flush    <= 1'b0;
             end
         end
@@ -87,7 +96,8 @@ module IFetch(
         .dbg_inst      (dbg_inst)
     );
 
-    assign inst         = flush ? INST_NOP : imem_inst;
+    wire [31:0] real_imem_inst = use_hold ? hold_inst : imem_inst;
+    assign inst         = flush ? INST_NOP : real_imem_inst;
     assign pc_out       = inst_pc;
     assign pc_plus4     = inst_pc + 32'd4;
     assign pc_dbg       = inst_pc;

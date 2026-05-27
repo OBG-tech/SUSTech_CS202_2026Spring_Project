@@ -1,5 +1,5 @@
 module imem #(
-    parameter DEPTH = 1024,
+    parameter DEPTH = 512,
     parameter INIT_FILE = "inst.txt"
 )(
     input         clk,
