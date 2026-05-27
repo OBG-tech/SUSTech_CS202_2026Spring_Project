@@ -1,5 +1,5 @@
 module DataMem #(
-    parameter DEPTH = 512   // Number of 32-bit words (default 512 = 2KB)
+    parameter DEPTH = 1024   // Number of 32-bit words (default 1024 = 4KB)
 )(
     input wire clk,
     input wire rst_n,

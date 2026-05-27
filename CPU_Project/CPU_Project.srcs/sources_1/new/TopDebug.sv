@@ -49,15 +49,6 @@ module TopDebug(
         .rst_n(rst_n),
         .clk_out(cpu_clk)
     );
-    wire cpu_single_clk
-        ClockDivider #(
-        .period(2)
-        ) u_clk_single (
-        .clk(clk),
-        .rst_n(rst_n),
-        .clk_out(cpu_single_clk)
-    );
-
 
     // 2. Debug interconnect signals
     // --- Shared control bus (from UART or local runner) ---
@@ -144,21 +135,38 @@ module TopDebug(
     assign rst_led_debug = cpu_sel ? pipe_rst_led     : single_rst_led;
     assign imem_dbg_led  = cpu_sel ? pipe_imem_led    : single_imem_led;
 
-    // --- Cycle counters (count cpu_step ticks for each CPU) ---
-    reg [31:0] single_cycle_cnt;
-    reg [31:0] pipe_cycle_cnt;
+    // --- Per-CPU run/debug gating: only selected CPU runs ---
+    wire single_cpu_halt  = cpu_sel ? 1'b1 : cpu_halt;
+    wire single_cpu_step  = cpu_sel ? 1'b0 : cpu_step;
+    wire single_cpu_reset = cpu_sel ? 1'b1 : cpu_reset;
+    wire pipe_cpu_halt    = cpu_sel ? cpu_halt : 1'b1;
+    wire pipe_cpu_step    = cpu_sel ? cpu_step : 1'b0;
+    wire pipe_cpu_reset   = cpu_sel ? cpu_reset : 1'b1;
 
-    always @(posedge cpu_clk or negedge rst_n) begin
-        if (!rst_n || cpu_reset) begin
-            single_cycle_cnt <= 32'd0;
-            pipe_cycle_cnt   <= 32'd0;
-        end else begin
-            if (cpu_step) begin
-                single_cycle_cnt <= single_cycle_cnt + 32'd1;
-                pipe_cycle_cnt   <= pipe_cycle_cnt   + 32'd1;
-            end
-        end
-    end
+    wire single_inst_dbg_en   = (~cpu_sel) & inst_dbg_en;
+    wire single_inst_wr_en    = (~cpu_sel) & inst_wr_en;
+    wire single_dmem_dbg_en   = (~cpu_sel) & dmem_dbg_en;
+    wire single_dmem_wr_en    = (~cpu_sel) & dmem_wr_en;
+    wire pipe_inst_dbg_en     = cpu_sel & inst_dbg_en;
+    wire pipe_inst_wr_en      = cpu_sel & inst_wr_en;
+    wire pipe_dmem_dbg_en     = cpu_sel & dmem_dbg_en;
+    wire pipe_dmem_wr_en      = cpu_sel & dmem_wr_en;
+
+    // --- Cycle counters (count cpu_step ticks for each CPU) ---
+    // reg [31:0] single_cycle_cnt;
+    // reg [31:0] pipe_cycle_cnt;
+
+    // always @(posedge cpu_clk or negedge rst_n) begin
+    //     if (!rst_n || cpu_reset) begin
+    //         single_cycle_cnt <= 32'd0;
+    //         pipe_cycle_cnt   <= 32'd0;
+    //     end else begin
+    //         if (cpu_step) begin
+    //             single_cycle_cnt <= single_cycle_cnt + 32'd1;
+    //             pipe_cycle_cnt   <= pipe_cycle_cnt   + 32'd1;
+    //         end
+    //     end
+    // end
 
     // 3. Keyboard and display text buffer
     wire [7:0] scan_code;
@@ -392,24 +400,24 @@ module TopDebug(
 
     // 7a. CPU Top - Single-Cycle (Runs at CPU Clock)
     cpu_top u_cpu_single (
-        .clk           (cpu_single_clk),
+        .clk           (cpu_clk),
         .rst_n         (rst_n),
 
-        .cpu_halt      (cpu_halt),
-        .cpu_step      (cpu_step),
-        .cpu_reset     (cpu_reset),
+        .cpu_halt      (single_cpu_halt),
+        .cpu_step      (single_cpu_step),
+        .cpu_reset     (single_cpu_reset),
 
         .dbg_reg_addr  (dbg_reg_addr),
         .dbg_reg_data  (single_dbg_reg_data),
 
-        .inst_dbg_en   (inst_dbg_en),
-        .inst_wr_en    (inst_wr_en),
+        .inst_dbg_en   (single_inst_dbg_en),
+        .inst_wr_en    (single_inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
         .inst_wr_data  (inst_wr_data),
         .inst_rd_data  (single_inst_rd_data),
 
-        .dmem_dbg_en   (dmem_dbg_en),
-        .dmem_wr_en    (dmem_wr_en),
+        .dmem_dbg_en   (single_dmem_dbg_en),
+        .dmem_wr_en    (single_dmem_wr_en),
         .dmem_dbg_addr (dmem_dbg_addr),
         .dmem_wr_data  (dmem_wr_data),
         .dmem_rd_data  (single_dmem_rd_data),
@@ -424,21 +432,21 @@ module TopDebug(
         .clk           (cpu_clk),
         .rst_n         (rst_n),
 
-        .cpu_halt      (cpu_halt),
-        .cpu_step      (cpu_step),
-        .cpu_reset     (cpu_reset),
+        .cpu_halt      (pipe_cpu_halt),
+        .cpu_step      (pipe_cpu_step),
+        .cpu_reset     (pipe_cpu_reset),
 
         .dbg_reg_addr  (dbg_reg_addr),
         .dbg_reg_data  (pipe_dbg_reg_data),
 
-        .inst_dbg_en   (inst_dbg_en),
-        .inst_wr_en    (inst_wr_en),
+        .inst_dbg_en   (pipe_inst_dbg_en),
+        .inst_wr_en    (pipe_inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
         .inst_wr_data  (inst_wr_data),
         .inst_rd_data  (pipe_inst_rd_data),
 
-        .dmem_dbg_en   (dmem_dbg_en),
-        .dmem_wr_en    (dmem_wr_en),
+        .dmem_dbg_en   (pipe_dmem_dbg_en),
+        .dmem_wr_en    (pipe_dmem_wr_en),
         .dmem_dbg_addr (dmem_dbg_addr),
         .dmem_wr_data  (dmem_wr_data),
         .dmem_rd_data  (pipe_dmem_rd_data),
