@@ -374,6 +374,7 @@ module cpu_top_pipeline(
     reg [31:0] EX_MEM_pc_plus4;
     reg [31:0] EX_MEM_imm;
     reg [4:0]  EX_MEM_rd;
+    reg [2:0]  EX_MEM_funct3;
     reg        EX_MEM_MemWrite;
     reg        EX_MEM_MemRead;
     reg        EX_MEM_RegWrite;
@@ -386,6 +387,7 @@ module cpu_top_pipeline(
             EX_MEM_pc_plus4   <= 32'b0;
             EX_MEM_imm        <= 32'b0;
             EX_MEM_rd         <= 5'b0;
+            EX_MEM_funct3     <= 3'b0;
             EX_MEM_MemWrite   <= 1'b0;
             EX_MEM_MemRead    <= 1'b0;
             EX_MEM_RegWrite   <= 1'b0;
@@ -396,6 +398,7 @@ module cpu_top_pipeline(
             EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
             EX_MEM_imm        <= ID_EX_imm;
             EX_MEM_rd         <= ID_EX_rd;
+            EX_MEM_funct3     <= ID_EX_funct3;
             EX_MEM_MemWrite   <= ID_EX_MemWrite;
             EX_MEM_MemRead    <= ID_EX_MemRead;
             EX_MEM_RegWrite   <= ID_EX_RegWrite;
@@ -422,6 +425,7 @@ module cpu_top_pipeline(
         .MemWrite      (EX_MEM_MemWrite & pipe_enable),
         .addr          (EX_MEM_alu_result),
         .writeData     (EX_MEM_rs2_data),
+        .load_funct3   (EX_MEM_funct3),
         .readData      (mem_read_data),
         .dmem_dbg_en   (dmem_dbg_en),
         .dmem_wr_en    (dmem_wr_en),
