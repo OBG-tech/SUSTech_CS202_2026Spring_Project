@@ -88,11 +88,41 @@ module cpu_top(
     end
 
     // ============================================================
-    // cpu_step gating: prevent state changes when CPU is frozen
-    // Uses synchronized cpu_step to avoid setup/hold violations
+    // Load pending: Synchronous BRAM read latency is 1 cycle.
+    // Load instructions require 2 cycles to complete.
+    // Cycle 1: ALU computes address and sends it to DataMem; freeze PC/write-back.
+    // Cycle 2: mem_read_data is valid, write back to register.
     // ============================================================
-    wire gated_RegWrite = RegWrite & cpu_step_sync;
-    wire gated_MemWrite = MemWrite & cpu_step_sync;
+    reg        load_pending;
+    reg [4:0]  load_rd;
+    reg        load_RegWrite;
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n) begin
+            load_pending  <= 1'b0;
+            load_rd       <= 5'b0;
+            load_RegWrite <= 1'b0;
+        end else if (cpu_step_sync) begin
+            if (!load_pending && MemRead) begin
+                // Load Cycle 1: save write-back info, enter wait state
+                load_pending  <= 1'b1;
+                load_rd       <= rd;
+                load_RegWrite <= RegWrite;
+            end else begin
+                // Load Cycle 2 or non-load instruction: clear pending
+                load_pending  <= 1'b0;
+            end
+        end
+    end
+
+    // ============================================================
+    // cpu_step gating: prevent state changes when CPU is frozen
+    // During load_pending, normal write-backs and mem writes are also disabled
+    // ============================================================
+    // Load Cycle 2: write back using the saved load_RegWrite
+    wire gated_RegWrite = load_pending ? (load_RegWrite & cpu_step_sync)
+                                       : (RegWrite & cpu_step_sync & ~MemRead);
+    wire gated_MemWrite = MemWrite & cpu_step_sync & ~load_pending;
 
     // ============================================================
     // Immediate generator
@@ -110,13 +140,16 @@ module cpu_top(
     wire [31:0] reg_out1, reg_out2;
     wire [31:0] write_data;
 
+    // During load_pending, the destination register is the saved load_rd
+    wire [4:0] wb_rd = load_pending ? load_rd : rd;
+
     Register u_register(
         .clk          (clk),
         .rst_n        (internal_rst_n),
         .RegWrite     (gated_RegWrite),
         .rs1          (rs1),
         .rs2          (rs2),
-        .rd           (rd),
+        .rd           (wb_rd),
         .write_data   (write_data),
         .reg_out1     (reg_out1),
         .reg_out2     (reg_out2),
@@ -184,21 +217,22 @@ module cpu_top(
 
     // ============================================================
     // IFetch (PC + IMem)
-    // Pass ~cpu_step as cpu_halt to IFetch
-    // cpu_step=1 -> cpu_halt=0 -> PC updates
-    // cpu_step=0 -> cpu_halt=1 -> PC frozen
+    // Load Cycle 1 (MemRead && !load_pending): Freeze PC, stop instruction progression
+    // Load Cycle 2 (load_pending): Keep PC frozen, release once data is returned
     // ============================================================
+    // Freeze PC when load enters cycle 1 or during load_pending
+    wire load_freeze = (MemRead & ~load_pending) | load_pending;
     IFetch u_ifetch(
         .clk           (clk),
         .rst_n         (internal_rst_n),
-        .pc_sel        (pc_sel),
+        .pc_sel        (load_pending ? 2'b00 : pc_sel),
         .imm           (imm_out),
         .jalr_target   (jalr_target),
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
         .pc_dbg        (pc_dbg),
-        .cpu_halt      (~cpu_step_sync),
+        .cpu_halt      (~cpu_step_sync | load_freeze),
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
@@ -232,8 +266,10 @@ module cpu_top(
     // ============================================================
     // Write-back MUX (4:1)
     // 00=ALU result, 01=Mem read, 10=PC+4, 11=Imm (LUI)
+    // Force selection of mem_read_data during load_pending
     // ============================================================
-    assign write_data = (WBSel == 2'b00) ? alu_result    :
+    assign write_data = load_pending   ? mem_read_data :
+                        (WBSel == 2'b00) ? alu_result    :
                         (WBSel == 2'b01) ? mem_read_data :
                         (WBSel == 2'b10) ? pc_plus4      :
                         imm_out;  // 2'b11: LUI
