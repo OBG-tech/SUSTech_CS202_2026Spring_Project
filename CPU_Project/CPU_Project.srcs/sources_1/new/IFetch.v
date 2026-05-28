@@ -75,7 +75,7 @@ module IFetch(
                     use_hold <= 1'b1;
                     hold_inst <= imem_inst;
                 end
-                flush    <= 1'b0;
+                flush    <= flush;
             end
         end
     end

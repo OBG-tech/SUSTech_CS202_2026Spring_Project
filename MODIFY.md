@@ -107,3 +107,8 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/DataMem.sv`：将 DataMem 从组合读改为同步双端口 BRAM。Port A 为 CPU 读写端口，Port B 为 debug 读写端口，两端口均为寄存器输出（延迟一拍）。内部对 `load_funct3` 和 `addr[1:0]` 打一拍，保证 byte/half 扩展正确。Debug 端口采用 write-first 语义（写后立即可读）。CPU 写在 debug 期间被禁止。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top.sv`：单周期 CPU 增加 `load_pending` 两拍执行机制。load 指令第 1 拍送地址并冻结 PC/写回，第 2 拍 BRAM 数据有效后写回寄存器。保存 `load_rd` 和 `load_RegWrite` 用于延迟写回。`gated_RegWrite`/`gated_MemWrite` 加入 `load_pending` 门控。IFetch 的 `cpu_halt` 加入 `load_freeze` 信号。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：流水线 CPU 增加 `mem_wait` 信号，load 在 MEM 阶段停一拍等 BRAM 数据。`mem_wait` 合入 `global_stall`，冻结 IF/ID、ID/EX；EX/MEM 在 `mem_wait` 期间保持不变；MEM/WB 在 `mem_wait` 时插入气泡。`EX_MEM_MemWrite` 在 `mem_wait` 期间被禁止以避免重复写入。接收运行与调试流量，避免两个 CPU 同时活动。
+
+## 2026/05/28
+
+- 新增 `CPU_Project/CPU_Project.srcs/sim/CPU_jal_jalr_tb.sv`：增加了一个专门测试 `jal` + `jalr` 的极简仿真测试平台。该测试平台同时实例化了单周期 CPU（`cpu_top`）与流水线 CPU（`cpu_top_pipeline`），并在复位后向它们的指令存储器写入极简的 `jal` 与 `jalr` 测试程序，逐个周期在控制台打印 PC、`x1`(ra)、`x6`、`x7`、`x19` 寄存器值，便于在仿真中波形观测和控制台调试，排查分支跳转与流水线刷新/气泡的时序问题。
+
