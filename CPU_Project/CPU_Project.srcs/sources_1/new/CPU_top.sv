@@ -28,6 +28,9 @@ module cpu_top(
     // Debug: PC
     output wire [31:0] dbg_pc,
 
+    // Debug: cycle counter
+    output wire [31:0] cycle_count,
+
     //debug led
     output reg rst_led_debug,
     output wire imem_dbg_led
@@ -73,6 +76,18 @@ module cpu_top(
     );
 
     assign rst_led_debug = internal_rst_n; // Light up LED when in reset
+
+    // ============================================================
+    // Cycle counter: counts every cpu_step tick
+    // ============================================================
+    reg [31:0] cycle_cnt;
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            cycle_cnt <= 32'd0;
+        else if (cpu_step_sync)
+            cycle_cnt <= cycle_cnt + 32'd1;
+    end
+    assign cycle_count = cycle_cnt;
 
     // ============================================================
     // cpu_step synchronizer (CDC: 100MHz -> 25MHz cpu_clk)

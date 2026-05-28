@@ -72,6 +72,7 @@ module TopDebug(
     wire [31:0] single_dbg_pc,       pipe_dbg_pc;
     wire        single_rst_led,      pipe_rst_led;
     wire        single_imem_led,     pipe_imem_led;
+    wire [31:0] single_cycle_count,  pipe_cycle_count;
 
     // --- MUXed outputs (active CPU selected by cpu_sel) ---
     wire [31:0] dbg_reg_data;
@@ -135,6 +136,9 @@ module TopDebug(
     assign rst_led_debug = cpu_sel ? pipe_rst_led     : single_rst_led;
     assign imem_dbg_led  = cpu_sel ? pipe_imem_led    : single_imem_led;
 
+    // --- Cycle count MUX ---
+    wire [31:0] cycle_count = cpu_sel ? pipe_cycle_count : single_cycle_count;
+
     // --- Per-CPU run/debug gating: only selected CPU runs ---
     wire single_cpu_halt  = cpu_sel ? 1'b1 : cpu_halt;
     wire single_cpu_step  = cpu_sel ? 1'b0 : cpu_step;
@@ -152,21 +156,7 @@ module TopDebug(
     wire pipe_dmem_dbg_en     = cpu_sel & dmem_dbg_en;
     wire pipe_dmem_wr_en      = cpu_sel & dmem_wr_en;
 
-    // --- Cycle counters (count cpu_step ticks for each CPU) ---
-    // reg [31:0] single_cycle_cnt;
-    // reg [31:0] pipe_cycle_cnt;
 
-    // always @(posedge cpu_clk or negedge rst_n) begin
-    //     if (!rst_n || cpu_reset) begin
-    //         single_cycle_cnt <= 32'd0;
-    //         pipe_cycle_cnt   <= 32'd0;
-    //     end else begin
-    //         if (cpu_step) begin
-    //             single_cycle_cnt <= single_cycle_cnt + 32'd1;
-    //             pipe_cycle_cnt   <= pipe_cycle_cnt   + 32'd1;
-    //         end
-    //     end
-    // end
 
     // 3. Keyboard and display text buffer
     wire [7:0] scan_code;
@@ -423,6 +413,7 @@ module TopDebug(
         .dmem_rd_data  (single_dmem_rd_data),
 
         .dbg_pc        (single_dbg_pc),
+        .cycle_count   (single_cycle_count),
         .rst_led_debug (single_rst_led),
         .imem_dbg_led  (single_imem_led)
     );
@@ -452,6 +443,7 @@ module TopDebug(
         .dmem_rd_data  (pipe_dmem_rd_data),
 
         .dbg_pc        (pipe_dbg_pc),
+        .cycle_count   (pipe_cycle_count),
         .rst_led_debug (pipe_rst_led),
         .imem_dbg_led  (pipe_imem_led)
     );

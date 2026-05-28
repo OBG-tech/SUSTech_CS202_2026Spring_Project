@@ -28,6 +28,9 @@ module cpu_top_pipeline(
     // Debug: PC
     output wire [31:0] dbg_pc,
 
+    // Debug: cycle counter
+    output wire [31:0] cycle_count,
+
     // debug led outputs
     output wire        rst_led_debug,
     output wire        imem_dbg_led
@@ -52,6 +55,18 @@ module cpu_top_pipeline(
     end
 
     wire pipe_enable = cpu_step_sync;
+
+    // ============================================================
+    // Cycle counter: counts every pipe_enable tick
+    // ============================================================
+    reg [31:0] cycle_cnt;
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            cycle_cnt <= 32'd0;
+        else if (pipe_enable)
+            cycle_cnt <= cycle_cnt + 32'd1;
+    end
+    assign cycle_count = cycle_cnt;
 
     // ============================================================
     // Hazard / Flush signals (defined early, computed later)
