@@ -304,19 +304,10 @@ module TopDebug(
     wire [31:0] num_n;
     wire [31:0] num_a;
     wire [31:0] num_b;
-    wire runner_busy;
+    wire runner_busy; 
     wire runner_done_pulse;
     wire [31:0] runner_result;
-    reg  [31:0] enter_cycle_count;
-    wire [31:0] result_cycle_delta = cycle_count - enter_cycle_count;
-
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            enter_cycle_count <= 32'd0;
-        end else if (local_mode && ascii_valid && (ascii_char == 8'h0A)) begin
-            enter_cycle_count <= cycle_count;
-        end
-    end
+    wire [31:0] result_cycle_delta = cycle_count;
 
     line_hex_parser u_line_hex_parser (
         .clk        (clk),
