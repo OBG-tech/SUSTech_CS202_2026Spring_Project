@@ -304,9 +304,10 @@ module TopDebug(
     wire [31:0] num_n;
     wire [31:0] num_a;
     wire [31:0] num_b;
-    wire runner_busy;
+    wire runner_busy; 
     wire runner_done_pulse;
     wire [31:0] runner_result;
+    wire [31:0] result_cycle_delta = cycle_count;
 
     line_hex_parser u_line_hex_parser (
         .clk        (clk),
@@ -347,13 +348,14 @@ module TopDebug(
     );
 
     hex_serializer u_hex_serializer (
-        .clk   (clk),
-        .rst_n (rst_n),
-        .start (runner_done_pulse),
-        .value (runner_result),
-        .ascii (result_ascii),
-        .valid (result_valid),
-        .busy  (result_busy)
+        .clk         (clk),
+        .rst_n       (rst_n),
+        .start       (runner_done_pulse),
+        .value       (runner_result),
+        .cycle_delta (result_cycle_delta),
+        .ascii       (result_ascii),
+        .valid       (result_valid),
+        .busy        (result_busy)
     );
 
     // 5. Keyboard input debug
