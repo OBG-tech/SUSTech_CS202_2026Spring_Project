@@ -112,3 +112,8 @@
 
 - 新增 `CPU_Project/CPU_Project.srcs/sim/CPU_jal_jalr_tb.sv`：增加了一个专门测试 `jal` + `jalr` 的极简仿真测试平台。该测试平台同时实例化了单周期 CPU（`cpu_top`）与流水线 CPU（`cpu_top_pipeline`），并在复位后向它们的指令存储器写入极简的 `jal` 与 `jalr` 测试程序，逐个周期在控制台打印 PC、`x1`(ra)、`x6`、`x7`、`x19` 寄存器值，便于在仿真中波形观测和控制台调试，排查分支跳转与流水线刷新/气泡的时序问题。
 
+## 2026/05/29
+
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：在键盘/VGA 本地模式按下 Enter 时锁存当前选中 CPU 的 `cycle_count`，并把 runner 完成时的 `cycle_count` 差值传给结果回显模块，用于统计本次 VGA 输入触发后的 CPU 时钟数。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/hex_serializer.sv`：在原有 ` = 0x...` 答案后追加 ` CYC=0x...`，以十六进制显示本次运行的 cycle_count 差值，便于对比单周期 CPU 和流水线 CPU 的时钟数。
+
