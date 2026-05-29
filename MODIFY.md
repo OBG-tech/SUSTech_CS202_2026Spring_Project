@@ -117,4 +117,5 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：在键盘/VGA 本地模式按下 Enter 时锁存当前选中 CPU 的 `cycle_count`，并把 runner 完成时的 `cycle_count` 差值传给结果回显模块，用于统计本次 VGA 输入触发后的 CPU 时钟数。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/hex_serializer.sv`：在原有 ` = 0x...` 答案后追加 ` CYC=0x...`，以十六进制显示本次运行的 cycle_count 差值，便于对比单周期 CPU 和流水线 CPU 的时钟数。
 - 修正 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：取消按 Enter 时保存复位前 `cycle_count` 再与完成时计数相减的逻辑，改为直接显示 runner 最后一次复位后当前选中 CPU 的 `cycle_count`，避免 CPU reset 清零后无符号减法下溢导致 VGA 显示 `0xfffffff6`、`0xfffffffd` 等异常周期数。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/ClockDivider.sv`：将分频计数器位宽改为根据 `period` 自动计算，并用明确的半周期计数翻转 `clk_out`，避免固定 4 位计数和事件控制写法在调整分频参数时引入不稳定。
 
