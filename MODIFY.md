@@ -112,3 +112,7 @@
 
 - 新增 `CPU_Project/CPU_Project.srcs/sim/CPU_jal_jalr_tb.sv`：增加了一个专门测试 `jal` + `jalr` 的极简仿真测试平台。该测试平台同时实例化了单周期 CPU（`cpu_top`）与流水线 CPU（`cpu_top_pipeline`），并在复位后向它们的指令存储器写入极简的 `jal` 与 `jalr` 测试程序，逐个周期在控制台打印 PC、`x1`(ra)、`x6`、`x7`、`x19` 寄存器值，便于在仿真中波形观测和控制台调试，排查分支跳转与流水线刷新/气泡的时序问题。
 
+## 2026/05/29
+
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/ClockDivider.sv`：将分频计数器位宽改为根据 `period` 自动计算，并用明确的半周期计数翻转 `clk_out`，避免固定 4 位计数和事件控制写法在调整分频参数时引入不稳定。
+
