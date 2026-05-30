@@ -102,6 +102,11 @@ module cpu_top(
         end
     end
 
+    wire is_mul_div;
+    wire start_long_op;
+    wire long_wait;
+    wire long_complete;
+
     // ============================================================
     // Load pending: Synchronous BRAM read latency is 1 cycle.
     // Load instructions require 2 cycles to complete.
@@ -111,13 +116,15 @@ module cpu_top(
     reg        load_pending;
     reg [4:0]  load_rd;
     reg        load_RegWrite;
+    reg        long_active;
 
     always @(posedge clk or negedge internal_rst_n) begin
         if (!internal_rst_n) begin
             load_pending  <= 1'b0;
             load_rd       <= 5'b0;
             load_RegWrite <= 1'b0;
-        end else if (cpu_step_sync) begin
+            long_active   <= 1'b0;
+        end else if (cpu_step_sync && !alu_busy) begin
             if (!load_pending && MemRead) begin
                 // Load Cycle 1: save write-back info, enter wait state
                 load_pending  <= 1'b1;
@@ -127,6 +134,13 @@ module cpu_top(
                 // Load Cycle 2 or non-load instruction: clear pending
                 load_pending  <= 1'b0;
             end
+
+            if (start_long_op)
+                long_active <= 1'b1;
+            else if (long_active && !alu_busy)
+                long_active <= 1'b0;
+            else if (!is_mul_div)
+                long_active <= 1'b0;
         end
     end
 
@@ -135,9 +149,9 @@ module cpu_top(
     // During load_pending, normal write-backs and mem writes are also disabled
     // ============================================================
     // Load Cycle 2: write back using the saved load_RegWrite
-    wire gated_RegWrite = load_pending ? (load_RegWrite & cpu_step_sync)
-                                       : (RegWrite & cpu_step_sync & ~MemRead);
-    wire gated_MemWrite = MemWrite & cpu_step_sync & ~load_pending;
+    wire gated_RegWrite = load_pending ? (load_RegWrite & cpu_step_sync & ~alu_busy)
+                                       : (RegWrite & cpu_step_sync & ~MemRead & (!is_mul_div || long_complete));
+    wire gated_MemWrite = MemWrite & cpu_step_sync & ~load_pending & !long_wait;
 
     // ============================================================
     // Immediate generator
@@ -178,6 +192,7 @@ module cpu_top(
     wire [3:0]  alu_ctrl;
     wire [31:0] alu_result;
     wire        zero;
+    wire        alu_busy;
     wire [31:0] pc_out, pc_plus4, pc_dbg;
 
     // ALU input 1 MUX: reg_out1 or PC (for AUIPC)
@@ -189,17 +204,27 @@ module cpu_top(
     ALUControl u_alu_control(
         .alu_op   (ALUOp),
         .funct3   (funct3),
-        .funct7_5 (funct7[5]),
+        .funct7   (funct7),
         .opcode_5 (opcode[5]),
         .alu_ctrl (alu_ctrl)
     );
 
+    // Generate start_long_op pulse for MUL/DIV
+    assign is_mul_div = (alu_ctrl == 4'b1010) || (alu_ctrl == 4'b1011); // CTRL_MUL or CTRL_DIV
+    assign start_long_op = is_mul_div & cpu_step_sync & ~load_pending & !long_active & !alu_busy;
+    assign long_wait = is_mul_div & (start_long_op | alu_busy);
+    assign long_complete = is_mul_div & long_active & !alu_busy;
+
     ALU u_alu(
-        .a        (alu_in1),
-        .b        (alu_in2),
-        .alu_ctrl (alu_ctrl),
-        .result   (alu_result),
-        .zero     (zero)
+        .clk           (clk),
+        .rst_n         (internal_rst_n),
+        .a             (alu_in1),
+        .b             (alu_in2),
+        .alu_ctrl      (alu_ctrl),
+        .start_long_op (start_long_op),
+        .result        (alu_result),
+        .zero          (zero),
+        .busy          (alu_busy)
     );
 
     // ============================================================
@@ -240,14 +265,14 @@ module cpu_top(
     IFetch u_ifetch(
         .clk           (clk),
         .rst_n         (internal_rst_n),
-        .pc_sel        (load_pending ? 2'b00 : pc_sel),
+        .pc_sel        ((load_pending || long_wait) ? 2'b00 : pc_sel),
         .imm           (imm_out),
         .jalr_target   (jalr_target),
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
         .pc_dbg        (pc_dbg),
-        .cpu_halt      (~cpu_step_sync | load_freeze),
+        .cpu_halt      (~cpu_step_sync | load_freeze | long_wait),
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),

@@ -77,7 +77,9 @@ module cpu_top_pipeline(
 
     // Synchronous BRAM Wait logic
     wire        mem_stall_req;
-    wire        global_stall = stall | mem_stall_req;
+    wire        alu_busy;      // ALU busy for MUL/DIV
+    wire        ex_long_stall;
+    wire        global_stall = stall | mem_stall_req | ex_long_stall;
 
     // ============================================================
     //                    IF STAGE
@@ -171,7 +173,7 @@ module cpu_top_pipeline(
     ALUControl u_alu_control(
         .alu_op   (id_ALUOp),
         .funct3   (id_funct3),
-        .funct7_5 (id_funct7[5]),
+        .funct7   (id_funct7),
         .opcode_5 (id_opcode[5]),
         .alu_ctrl (id_alu_ctrl)
     );
@@ -185,7 +187,7 @@ module cpu_top_pipeline(
     Register u_register(
         .clk          (clk),
         .rst_n        (internal_rst_n),
-        .RegWrite     (wb_RegWrite & pipe_enable),
+        .RegWrite     (wb_RegWrite & pipe_enable & !ex_long_stall),
         .rs1          (id_rs1),
         .rs2          (id_rs2),
         .rd           (wb_rd),
@@ -251,7 +253,7 @@ module cpu_top_pipeline(
             ID_EX_JumpReg  <= 1'b0;
             ID_EX_WBSel   <= 2'b0;
         end else if (pipe_enable) begin
-            if (mem_stall_req) begin
+            if (mem_stall_req || ex_long_stall) begin
                 // Freeze ID_EX: do nothing, keep existing values
             end else if (flush || stall) begin
                 ID_EX_RegWrite <= 1'b0;
@@ -358,12 +360,35 @@ module cpu_top_pipeline(
     wire [31:0] ex_alu_result;
     wire        ex_zero;
 
+    // Generate start_long_op pulse for MUL/DIV in EX stage
+    wire ex_is_mul_div = (ID_EX_alu_ctrl == 4'b1010) || (ID_EX_alu_ctrl == 4'b1011);
+    reg  ex_long_active;
+    wire start_long_op = ex_is_mul_div & pipe_enable & !ex_long_active & !alu_busy;
+    assign ex_long_stall = ex_is_mul_div & (start_long_op | alu_busy);
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            ex_long_active <= 1'b0;
+        else if (pipe_enable) begin
+            if (start_long_op)
+                ex_long_active <= 1'b1;
+            else if (ex_long_active && !alu_busy)
+                ex_long_active <= 1'b0;
+            else if (!ex_is_mul_div)
+                ex_long_active <= 1'b0;
+        end
+    end
+
     ALU u_alu(
-        .a        (ex_alu_in1),
-        .b        (ex_alu_in2),
-        .alu_ctrl (ID_EX_alu_ctrl),
-        .result   (ex_alu_result),
-        .zero     (ex_zero)
+        .clk           (clk),
+        .rst_n         (internal_rst_n),
+        .a             (ex_alu_in1),
+        .b             (ex_alu_in2),
+        .alu_ctrl      (ID_EX_alu_ctrl),
+        .start_long_op (start_long_op),
+        .result        (ex_alu_result),
+        .zero          (ex_zero),
+        .busy          (alu_busy)
     );
 
     // ---------- Branch Condition ----------
@@ -413,8 +438,8 @@ module cpu_top_pipeline(
             EX_MEM_MemRead    <= 1'b0;
             EX_MEM_RegWrite   <= 1'b0;
             EX_MEM_WBSel     <= 2'b0;
-        end else if (pipe_enable && !mem_stall_req) begin
-            // Hold EX_MEM registers unchanged during mem_stall_req to keep the address stable
+        end else if (pipe_enable && !mem_stall_req && !ex_long_stall) begin
+            // Hold EX_MEM registers unchanged during stalls to keep the address stable
             EX_MEM_alu_result <= ex_alu_result;
             EX_MEM_rs2_data   <= real_rs2;
             EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
@@ -442,7 +467,7 @@ module cpu_top_pipeline(
     wire [31:0] mem_read_data;
 
     // Store does not stall, no gating needed beyond pipe_enable
-    wire mem_MemWrite_gated = EX_MEM_MemWrite & pipe_enable;
+    wire mem_MemWrite_gated = EX_MEM_MemWrite & pipe_enable & !ex_long_stall;
 
     DataMem u_data_memory(
         .clk           (clk),
@@ -479,7 +504,7 @@ module cpu_top_pipeline(
             MEM_WB_rd         <= 5'b0;
             MEM_WB_RegWrite   <= 1'b0;
             MEM_WB_WBSel     <= 2'b0;
-        end else if (pipe_enable) begin
+        end else if (pipe_enable && !ex_long_stall) begin
             if (mem_stall_req) begin
                 // Cycle 1 of load stall: insert bubble, do not write to WB stage
                 MEM_WB_RegWrite  <= 1'b0;

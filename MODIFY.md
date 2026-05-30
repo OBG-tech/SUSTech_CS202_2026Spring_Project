@@ -124,4 +124,11 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：将流水线 CPU 的 `dbg_pc` 从取指阶段 PC 改为执行阶段 `ID_EX_pc`，避免本地 runner 在 `done` 标签刚被取指、但 `done` 内的结果写回尚未执行时提前判定完成。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：将读取 `x4/tp` 中 `done` 地址前的预热时间从 64 个 100MHz 周期增加到 256 个周期，降低流水线尚未完成 `la x4, done` 时读取到不稳定 done 地址的概率。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：真实运行阶段不再依赖 `dbg_pc == done` 判断完成，而是让 CPU 运行一小段后暂停，通过 debug 端口读取 Base+0；只有读到汇编 `done` 中写回的 `0xFFFFFFFF` 握手标志后，才读取 Base+0xC 的结果，避免 `done` 标签 PC 早到但结果 store 尚未完成时 VGA 随机显示 0。
+- 新增 `CPU_Project/CPU_Project.srcs/sources_1/new/seq_multiplier.sv`：将乘法器实现为逐位移位加法的多周期结构，保留 `start/busy/done` 接口，避免组合乘法阵列消耗大量 LUT。
+- 新增 `CPU_Project/CPU_Project.srcs/sources_1/new/seq_divider.sv`：将除法器实现为逐位 restoring division 的多周期结构，支持有符号 `DIV` 的除 0 和溢出语义，避免组合除法网格导致 LUT 超量。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/ALU.sv`：为乘除法锁存操作数并等待 `done` 后再输出结果，同时把 `SRA/SRAI` 的有符号右移拆成独立 signed 线网，避免被当作逻辑右移。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top.sv`：单周期 CPU 增加 `long_active/long_wait` 控制，MUL/DIV 启动和 busy 期间冻结 PC 与写回，完成后再提交结果。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：流水线 EX 阶段增加乘除法长周期停顿，启动拍和 busy 期间冻结 IF/ID、ID/EX、EX/MEM、MEM/WB，避免旧结果进入后级。
+- 修改 `CPU_Project/CPU_Project.xpr`：将 `seq_multiplier.sv` 和 `seq_divider.sv` 加入 Vivado 工程源文件列表，保证综合时能解析 ALU 的乘除法子模块。
+- 新增 `CPU_Project/CPU_Project.srcs/sim/CPU_mul_div_tb.sv`：增加乘除法定向仿真，覆盖 `mul`、`div`、除 0、溢出以及乘除法结果紧邻使用的流水线依赖场景。
 
