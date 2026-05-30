@@ -1,0 +1,139 @@
+WARNING: D:\AAuseful\computer organization\cpu-project-debug-fans\CPU_Project\CPU_Project.srcs\sources_1\new\imem.sv:31: $readmemh(inst.txt): Not enough words in the file for the requested range [0:511].
+WARNING: D:\AAuseful\computer organization\cpu-project-debug-fans\CPU_Project\CPU_Project.srcs\sources_1\new\imem.sv:31: $readmemh(inst.txt): Not enough words in the file for the requested range [0:511].
+WARNING: D:\AAuseful\computer organization\cpu-project-debug-fans\CPU_Project\CPU_Project.srcs\sources_1\new\imem.sv:31: $readmemh(inst.txt): Not enough words in the file for the requested range [0:511].
+WARNING: D:\AAuseful\computer organization\cpu-project-debug-fans\CPU_Project\CPU_Project.srcs\sources_1\new\imem.sv:31: $readmemh(inst.txt): Not enough words in the file for the requested range [0:511].
+=================================================
+   Loading JAL + JALR Test Program to IMEM...   
+=================================================
+Program loaded successfully.
+
+=================================================
+   Starting CPU execution tracking...            
+=================================================
+[Cycle  1] -- Single-Cycle: PC=0x00000000, x6=0x00000000 | Pipeline: PC=0x00000000, x6=0x00000000
+             Single-Cycle:            x7=0x00000000 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x00000000 | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  2] -- Single-Cycle: PC=0x00000004, x6=0x00000005 | Pipeline: PC=0x00000004, x6=0x00000000
+             Single-Cycle:            x7=0x00000000 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x00000000 | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  3] -- Single-Cycle: PC=0x00000008, x6=0x00000005 | Pipeline: PC=0x00000008, x6=0x00000000
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x00000000 | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  4] -- Single-Cycle: PC=0x0000000c, x6=0x00000005 | Pipeline: PC=0x0000000c, x6=0x00000000
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  5] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x00000010, x6=0x00000000
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  6] -- Single-Cycle: PC=0x00000018, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000000
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  7] -- Single-Cycle: PC=0x0000000c, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x00000000
+             Single-Cycle:           x19=0x00000000 | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  8] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000018, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle  9] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x0000001c, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 10] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000020, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 11] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x0000000c, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 12] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000010, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 13] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 14] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000018, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 15] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x0000001c, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x00000000
+---------------------------------------------------------------------------------
+[Cycle 16] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000010, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 17] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 18] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000018, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 19] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x0000001c, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 20] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000010, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 21] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 22] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000018, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 23] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x0000001c, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 24] -- Single-Cycle: PC=0x00000010, x6=0x00000005 | Pipeline: PC=0x00000010, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+[Cycle 25] -- Single-Cycle: PC=0x00000014, x6=0x00000005 | Pipeline: PC=0x00000014, x6=0x00000005
+             Single-Cycle:            x7=0x00000006 | Pipeline:            x7=0x00000006
+             Single-Cycle:            x1=0x0000000c | Pipeline:            x1=0x0000000c
+             Single-Cycle:           x19=0x0000000b | Pipeline:           x19=0x0000000b
+---------------------------------------------------------------------------------
+Simulation complete.
+CPU_Project\CPU_Project.srcs\sim\CPU_jal_jalr_tb.sv:188: $finish called at 416400 (1ps)

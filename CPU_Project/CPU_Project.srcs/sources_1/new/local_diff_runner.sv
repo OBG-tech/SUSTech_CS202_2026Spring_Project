@@ -3,7 +3,8 @@
 module local_diff_runner #(
     parameter BASE_ADDR = 32'h0000_4000,
     parameter MEM_WAIT_CYCLES = 20,
-    parameter WARMUP_CYCLES = 64,
+    parameter WARMUP_CYCLES = 256,
+    parameter POLL_RUN_CYCLES = 32,
     parameter DONE_PC_OFFSET = 32'd0,
     parameter DONE_SETTLE_CYCLES = 64
 )(
@@ -53,6 +54,9 @@ module local_diff_runner #(
     localparam S_WAIT_C     = 5'd21;
     localparam S_LATCH      = 5'd22;
     localparam S_RESET2     = 5'd23;
+    localparam S_HALT_DONE  = 5'd24;
+    localparam S_READ_DONE  = 5'd25;
+    localparam S_WAIT_DONE  = 5'd26;
 
     reg [4:0] state;
     reg [15:0] wait_cnt;
@@ -111,6 +115,11 @@ module local_diff_runner #(
                 dmem_wr_en = 1'b1;
                 dmem_dbg_addr = BASE_ADDR;
                 dmem_wr_data = num_n;
+            end
+            S_READ_DONE, S_WAIT_DONE: begin
+                dmem_dbg_en = 1'b1;
+                dmem_wr_en = 1'b0;
+                dmem_dbg_addr = BASE_ADDR;
             end
             S_READ_C, S_WAIT_C: begin
                 dmem_dbg_en = 1'b1;
@@ -246,13 +255,41 @@ module local_diff_runner #(
                 end
 
                 S_RELEASE2: begin
+                    wait_cnt <= POLL_RUN_CYCLES;
                     state <= S_POLL_DONE;
                 end
 
                 S_POLL_DONE: begin
-                    if (dbg_pc_ff2 == done_pc_reg) begin
-                        wait_cnt <= DONE_SETTLE_CYCLES;
-                        state <= S_SETTLE;
+                    if (wait_cnt == 16'd0) begin
+                        wait_cnt <= 16'd4;
+                        state <= S_HALT_DONE;
+                    end else begin
+                        wait_cnt <= wait_cnt - 16'd1;
+                    end
+                end
+
+                S_HALT_DONE: begin
+                    if (wait_cnt == 16'd0)
+                        state <= S_READ_DONE;
+                    else
+                        wait_cnt <= wait_cnt - 16'd1;
+                end
+
+                S_READ_DONE: begin
+                    wait_cnt <= MEM_WAIT_CYCLES;
+                    state <= S_WAIT_DONE;
+                end
+
+                S_WAIT_DONE: begin
+                    if (wait_cnt == 16'd0) begin
+                        if (dmem_rd_data == 32'hFFFF_FFFF) begin
+                            state <= S_READ_C;
+                        end else begin
+                            wait_cnt <= POLL_RUN_CYCLES;
+                            state <= S_POLL_DONE;
+                        end
+                    end else begin
+                        wait_cnt <= wait_cnt - 16'd1;
                     end
                 end
 

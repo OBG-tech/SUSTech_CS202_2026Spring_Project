@@ -1,5 +1,5 @@
 module imem #(
-    parameter DEPTH = 1024,
+    parameter DEPTH = 512,
     parameter INIT_FILE = "inst.txt"
 )(
     input         clk,
@@ -19,7 +19,7 @@ module imem #(
     output reg [31:0] dbg_inst
 );
 
-    localparam ADDR_WIDTH = 10;
+    localparam ADDR_WIDTH = $clog2(DEPTH);
 
     (* ram_style = "block" *) reg [31:0] mem [0:DEPTH-1];
 

@@ -23,4 +23,6 @@ Thumbs.db
 .vscode/
 plan.md
 .claude/
-video/
+
+# Copilot Cockpit logs
+.copilot-cockpit-logs/
