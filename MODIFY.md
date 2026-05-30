@@ -119,3 +119,8 @@
 - 修正 `CPU_Project/CPU_Project.srcs/sources_1/new/TopDebug.sv`：取消按 Enter 时保存复位前 `cycle_count` 再与完成时计数相减的逻辑，改为直接显示 runner 最后一次复位后当前选中 CPU 的 `cycle_count`，避免 CPU reset 清零后无符号减法下溢导致 VGA 显示 `0xfffffff6`、`0xfffffffd` 等异常周期数。
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/ClockDivider.sv`：将分频计数器位宽改为根据 `period` 自动计算，并用明确的半周期计数翻转 `clk_out`，避免固定 4 位计数和事件控制写法在调整分频参数时引入不稳定。
 
+## 2026/05/30
+
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：将流水线 CPU 的 `dbg_pc` 从取指阶段 PC 改为执行阶段 `ID_EX_pc`，避免本地 runner 在 `done` 标签刚被取指、但 `done` 内的结果写回尚未执行时提前判定完成。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：将读取 `x4/tp` 中 `done` 地址前的预热时间从 64 个 100MHz 周期增加到 256 个周期，并在读到 `x4` 仍为 0 时继续释放 CPU 预热后重读，避免流水线尚未稳定写入 `done` 地址时把 0 当成完成 PC，导致 VGA 随机输出 0 且周期数明显偏小。
+

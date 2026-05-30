@@ -3,7 +3,7 @@
 module local_diff_runner #(
     parameter BASE_ADDR = 32'h0000_4000,
     parameter MEM_WAIT_CYCLES = 20,
-    parameter WARMUP_CYCLES = 64,
+    parameter WARMUP_CYCLES = 256,
     parameter DONE_PC_OFFSET = 32'd0,
     parameter DONE_SETTLE_CYCLES = 64
 )(
@@ -198,8 +198,12 @@ module local_diff_runner #(
 
                 S_WAIT_TP: begin
                     if (wait_cnt == 16'd0) begin
-                        done_pc_reg <= dbg_reg_data + DONE_PC_OFFSET;
-                        state <= S_WRITE_A;
+                        if (dbg_reg_data != 32'd0) begin
+                            done_pc_reg <= dbg_reg_data + DONE_PC_OFFSET;
+                            state <= S_WRITE_A;
+                        end else begin
+                            state <= S_RELEASE;
+                        end
                     end else begin
                         wait_cnt <= wait_cnt - 16'd1;
                     end

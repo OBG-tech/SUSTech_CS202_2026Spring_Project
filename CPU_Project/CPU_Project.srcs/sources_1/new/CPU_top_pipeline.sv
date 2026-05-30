@@ -104,8 +104,6 @@ module cpu_top_pipeline(
         .dbg_inst_led  (imem_dbg_led)
     );
 
-    assign dbg_pc = pc_out;
-
     // ============================================================
     //                IF/ID Pipeline Register
     // ============================================================
@@ -228,6 +226,8 @@ module cpu_top_pipeline(
     reg        ID_EX_Jump;
     reg        ID_EX_JumpReg;
     reg [1:0]  ID_EX_WBSel;
+
+    assign dbg_pc = ID_EX_pc;
 
     always @(posedge clk or negedge internal_rst_n) begin
         if (!internal_rst_n) begin
