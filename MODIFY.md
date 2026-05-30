@@ -131,4 +131,6 @@
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：流水线 EX 阶段增加乘除法长周期停顿，启动拍和 busy 期间冻结 IF/ID、ID/EX、EX/MEM、MEM/WB，避免旧结果进入后级。
 - 修改 `CPU_Project/CPU_Project.xpr`：将 `seq_multiplier.sv` 和 `seq_divider.sv` 加入 Vivado 工程源文件列表，保证综合时能解析 ALU 的乘除法子模块。
 - 新增 `CPU_Project/CPU_Project.srcs/sim/CPU_mul_div_tb.sv`：增加乘除法定向仿真，覆盖 `mul`、`div`、除 0、溢出以及乘除法结果紧邻使用的流水线依赖场景。
+- 新增 `CPU_Project/CPU_Project.srcs/sim/batch_hazard_cases.S`：提供满足 Base+0/4/8 输入、Base+C 输出约定的 batch 汇编测试程序，覆盖 ALU RAW、load-use、分支跳转和循环控制 hazard。
+- 新增 `CPU_Project/CPU_Project.srcs/sim/batch_hazard_cases.hex`：提供上述汇编测试程序对应的一行一条 32 位指令 hex，便于通过 UART 直接加载到指令存储器。
 
