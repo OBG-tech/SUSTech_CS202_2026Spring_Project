@@ -122,5 +122,6 @@
 ## 2026/05/30
 
 - 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/CPU_top_pipeline.sv`：将流水线 CPU 的 `dbg_pc` 从取指阶段 PC 改为执行阶段 `ID_EX_pc`，避免本地 runner 在 `done` 标签刚被取指、但 `done` 内的结果写回尚未执行时提前判定完成。
-- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：将读取 `x4/tp` 中 `done` 地址前的预热时间从 64 个 100MHz 周期增加到 256 个周期，并在读到 `x4` 仍为 0 时继续释放 CPU 预热后重读，避免流水线尚未稳定写入 `done` 地址时把 0 当成完成 PC，导致 VGA 随机输出 0 且周期数明显偏小。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：将读取 `x4/tp` 中 `done` 地址前的预热时间从 64 个 100MHz 周期增加到 256 个周期，降低流水线尚未完成 `la x4, done` 时读取到不稳定 done 地址的概率。
+- 修改 `CPU_Project/CPU_Project.srcs/sources_1/new/local_diff_runner.sv`：真实运行阶段不再依赖 `dbg_pc == done` 判断完成，而是让 CPU 运行一小段后暂停，通过 debug 端口读取 Base+0；只有读到汇编 `done` 中写回的 `0xFFFFFFFF` 握手标志后，才读取 Base+0xC 的结果，避免 `done` 标签 PC 早到但结果 store 尚未完成时 VGA 随机显示 0。
 
