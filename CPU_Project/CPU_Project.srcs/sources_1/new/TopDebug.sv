@@ -451,12 +451,7 @@ module TopDebug(
     );
 
     assign big_led[0] = rst_led_debug;
-    assign big_led[1] = runner_busy;
-    assign big_led[2] = parser_busy;
     assign big_led[3] = local_mode;
-    assign big_led[4] = parser_done;
-    assign big_led[5] = parser_ok;
-    assign big_led[6] = runner_done_pulse;
     assign big_led[7] = cpu_sel;           // Show which CPU is active
 
     // 8. VGA Controller (100MHz clock, internal 25MHz pixel enable)
