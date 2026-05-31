@@ -28,6 +28,9 @@ module cpu_top_pipeline(
     // Debug: PC
     output wire [31:0] dbg_pc,
 
+    // Debug: cycle counter
+    output wire [31:0] cycle_count,
+
     // debug led outputs
     output wire        rst_led_debug,
     output wire        imem_dbg_led
@@ -54,11 +57,29 @@ module cpu_top_pipeline(
     wire pipe_enable = cpu_step_sync;
 
     // ============================================================
+    // Cycle counter: counts every pipe_enable tick
+    // ============================================================
+    reg [31:0] cycle_cnt;
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            cycle_cnt <= 32'd0;
+        else if (pipe_enable)
+            cycle_cnt <= cycle_cnt + 32'd1;
+    end
+    assign cycle_count = cycle_cnt;
+
+    // ============================================================
     // Hazard / Flush signals (defined early, computed later)
     // ============================================================
-    wire        stall;
+    wire        stall;         // load-use hazard stall (ID stage)
     wire        flush;
     wire [31:0] flush_target;
+
+    // Synchronous BRAM Wait logic
+    wire        mem_stall_req;
+    wire        alu_busy;      // ALU busy for MUL/DIV
+    wire        ex_long_stall;
+    wire        global_stall = stall | mem_stall_req | ex_long_stall;
 
     // ============================================================
     //                    IF STAGE
@@ -76,7 +97,7 @@ module cpu_top_pipeline(
         .inst          (instruction),
         .pc_out        (pc_out),
         .pc_plus4      (pc_plus4),
-        .cpu_halt      (~pipe_enable | stall),
+        .cpu_halt      (~pipe_enable | global_stall),
         .inst_dbg_en   (inst_dbg_en),
         .inst_wr_en    (inst_wr_en),
         .inst_dbg_addr (inst_dbg_addr),
@@ -84,8 +105,6 @@ module cpu_top_pipeline(
         .inst_rd_data  (inst_rd_data),
         .dbg_inst_led  (imem_dbg_led)
     );
-
-    assign dbg_pc = pc_out;
 
     // ============================================================
     //                IF/ID Pipeline Register
@@ -104,7 +123,7 @@ module cpu_top_pipeline(
                 IF_ID_pc       <= 32'b0;
                 IF_ID_pc_plus4 <= 32'b0;
                 IF_ID_inst     <= 32'h00000013;
-            end else if (!stall) begin
+            end else if (!global_stall) begin
                 IF_ID_pc       <= pc_out;
                 IF_ID_pc_plus4 <= pc_plus4;
                 IF_ID_inst     <= instruction;
@@ -154,7 +173,7 @@ module cpu_top_pipeline(
     ALUControl u_alu_control(
         .alu_op   (id_ALUOp),
         .funct3   (id_funct3),
-        .funct7_5 (id_funct7[5]),
+        .funct7   (id_funct7),
         .opcode_5 (id_opcode[5]),
         .alu_ctrl (id_alu_ctrl)
     );
@@ -168,7 +187,7 @@ module cpu_top_pipeline(
     Register u_register(
         .clk          (clk),
         .rst_n        (internal_rst_n),
-        .RegWrite     (wb_RegWrite & pipe_enable),
+        .RegWrite     (wb_RegWrite & pipe_enable & !ex_long_stall),
         .rs1          (id_rs1),
         .rs2          (id_rs2),
         .rd           (wb_rd),
@@ -180,7 +199,7 @@ module cpu_top_pipeline(
     );
 
     // ===========================================================
-    // ★ 修复1: WB-to-ID Bypass (解决3指令间距的数据冒险)
+    // Fix 1: WB-to-ID Bypass (resolves data hazards with 3-instruction distance)
     // ===========================================================
     wire [31:0] id_rs1_final = (wb_RegWrite && wb_rd != 5'b0 && wb_rd == id_rs1) ?
                                 wb_write_data : id_reg_out1;
@@ -210,6 +229,8 @@ module cpu_top_pipeline(
     reg        ID_EX_JumpReg;
     reg [1:0]  ID_EX_WBSel;
 
+    assign dbg_pc = ID_EX_pc;
+
     always @(posedge clk or negedge internal_rst_n) begin
         if (!internal_rst_n) begin
             ID_EX_pc       <= 32'b0;
@@ -232,7 +253,9 @@ module cpu_top_pipeline(
             ID_EX_JumpReg  <= 1'b0;
             ID_EX_WBSel   <= 2'b0;
         end else if (pipe_enable) begin
-            if (flush || stall) begin
+            if (mem_stall_req || ex_long_stall) begin
+                // Freeze ID_EX: do nothing, keep existing values
+            end else if (flush || stall) begin
                 ID_EX_RegWrite <= 1'b0;
                 ID_EX_MemWrite <= 1'b0;
                 ID_EX_MemRead  <= 1'b0;
@@ -255,8 +278,8 @@ module cpu_top_pipeline(
             end else begin
                 ID_EX_pc       <= IF_ID_pc;
                 ID_EX_pc_plus4 <= IF_ID_pc_plus4;
-                ID_EX_rs1_data <= id_rs1_final;   // ★ 改: 用bypass后的值
-                ID_EX_rs2_data <= id_rs2_final;   // ★ 改: 用bypass后的值
+                ID_EX_rs1_data <= id_rs1_final;   // Modified: use bypassed value
+                ID_EX_rs2_data <= id_rs2_final;   // Modified: use bypassed value
                 ID_EX_imm      <= id_imm;
                 ID_EX_rd       <= id_rd;
                 ID_EX_rs1      <= id_rs1;
@@ -307,10 +330,10 @@ module cpu_top_pipeline(
     end
 
     // ===========================================================
-    // ★ 修复2: EX/MEM forwarding 需要根据 WBSel 选择正确的前递值
-    //    (解决 LUI / JAL 等指令从 EX_MEM 前递时值不正确的问题)
+    // Fix 2: EX/MEM forwarding needs to select the correct forward value based on WBSel
+    // (Resolves issues where instructions like LUI/JAL forward incorrect values from EX_MEM)
     // ===========================================================
-    // 需要先声明 EX_MEM 相关寄存器 (前置声明，wire alias)
+    // Forward declaration wire aliases for EX_MEM registers
     wire [31:0] EX_MEM_alu_result_w;
     wire [31:0] EX_MEM_pc_plus4_w;
     wire [31:0] EX_MEM_imm_w;
@@ -322,11 +345,11 @@ module cpu_top_pipeline(
                                      EX_MEM_alu_result_w;
 
     // ---------- ALU Input MUX with Forwarding ----------
-    wire [31:0] real_rs1 = (forward_a == 2'b10) ? ex_mem_forward_val :  // ★ 改
+    wire [31:0] real_rs1 = (forward_a == 2'b10) ? ex_mem_forward_val :  // Modified
                            (forward_a == 2'b01) ? wb_write_data :
                                                   ID_EX_rs1_data;
 
-    wire [31:0] real_rs2 = (forward_b == 2'b10) ? ex_mem_forward_val :  // ★ 改
+    wire [31:0] real_rs2 = (forward_b == 2'b10) ? ex_mem_forward_val :  // Modified
                            (forward_b == 2'b01) ? wb_write_data :
                                                   ID_EX_rs2_data;
 
@@ -337,12 +360,35 @@ module cpu_top_pipeline(
     wire [31:0] ex_alu_result;
     wire        ex_zero;
 
+    // Generate start_long_op pulse for MUL/DIV in EX stage
+    wire ex_is_mul_div = (ID_EX_alu_ctrl == 4'b1010) || (ID_EX_alu_ctrl == 4'b1011);
+    reg  ex_long_active;
+    wire start_long_op = ex_is_mul_div & pipe_enable & !ex_long_active & !alu_busy;
+    assign ex_long_stall = ex_is_mul_div & (start_long_op | alu_busy);
+
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            ex_long_active <= 1'b0;
+        else if (pipe_enable) begin
+            if (start_long_op)
+                ex_long_active <= 1'b1;
+            else if (ex_long_active && !alu_busy)
+                ex_long_active <= 1'b0;
+            else if (!ex_is_mul_div)
+                ex_long_active <= 1'b0;
+        end
+    end
+
     ALU u_alu(
-        .a        (ex_alu_in1),
-        .b        (ex_alu_in2),
-        .alu_ctrl (ID_EX_alu_ctrl),
-        .result   (ex_alu_result),
-        .zero     (ex_zero)
+        .clk           (clk),
+        .rst_n         (internal_rst_n),
+        .a             (ex_alu_in1),
+        .b             (ex_alu_in2),
+        .alu_ctrl      (ID_EX_alu_ctrl),
+        .start_long_op (start_long_op),
+        .result        (ex_alu_result),
+        .zero          (ex_zero),
+        .busy          (alu_busy)
     );
 
     // ---------- Branch Condition ----------
@@ -363,7 +409,7 @@ module cpu_top_pipeline(
     wire ex_taken = (ID_EX_Branch & ex_branch_cond) | ID_EX_Jump | ID_EX_JumpReg;
 
     assign flush_target = ID_EX_JumpReg ? (ex_alu_result & 32'hFFFFFFFE)
-                                        : (ID_EX_pc + ID_EX_imm);
+                                         : (ID_EX_pc + ID_EX_imm);
     assign flush = ex_taken;
 
     // ============================================================
@@ -392,7 +438,8 @@ module cpu_top_pipeline(
             EX_MEM_MemRead    <= 1'b0;
             EX_MEM_RegWrite   <= 1'b0;
             EX_MEM_WBSel     <= 2'b0;
-        end else if (pipe_enable) begin
+        end else if (pipe_enable && !mem_stall_req && !ex_long_stall) begin
+            // Hold EX_MEM registers unchanged during stalls to keep the address stable
             EX_MEM_alu_result <= ex_alu_result;
             EX_MEM_rs2_data   <= real_rs2;
             EX_MEM_pc_plus4   <= ID_EX_pc_plus4;
@@ -410,19 +457,22 @@ module cpu_top_pipeline(
     assign EX_MEM_RegWrite_w   = EX_MEM_RegWrite;
     assign EX_MEM_rd_w         = EX_MEM_rd;
     assign EX_MEM_alu_result_w = EX_MEM_alu_result;
-    assign EX_MEM_pc_plus4_w   = EX_MEM_pc_plus4;   // ★ 新增
-    assign EX_MEM_imm_w        = EX_MEM_imm;        // ★ 新增
-    assign EX_MEM_WBSel_w      = EX_MEM_WBSel;      // ★ 新增
+    assign EX_MEM_pc_plus4_w   = EX_MEM_pc_plus4;   // Added
+    assign EX_MEM_imm_w        = EX_MEM_imm;        // Added
+    assign EX_MEM_WBSel_w      = EX_MEM_WBSel;      // Added
 
     // ============================================================
     //                    MEM STAGE
     // ============================================================
     wire [31:0] mem_read_data;
 
+    // Store does not stall, no gating needed beyond pipe_enable
+    wire mem_MemWrite_gated = EX_MEM_MemWrite & pipe_enable & !ex_long_stall;
+
     DataMem u_data_memory(
         .clk           (clk),
         .rst_n         (internal_rst_n),
-        .MemWrite      (EX_MEM_MemWrite & pipe_enable),
+        .MemWrite      (mem_MemWrite_gated),
         .addr          (EX_MEM_alu_result),
         .writeData     (EX_MEM_rs2_data),
         .load_funct3   (EX_MEM_funct3),
@@ -454,14 +504,21 @@ module cpu_top_pipeline(
             MEM_WB_rd         <= 5'b0;
             MEM_WB_RegWrite   <= 1'b0;
             MEM_WB_WBSel     <= 2'b0;
-        end else if (pipe_enable) begin
-            MEM_WB_alu_result <= EX_MEM_alu_result;
-            MEM_WB_mem_data   <= mem_read_data;
-            MEM_WB_pc_plus4   <= EX_MEM_pc_plus4;
-            MEM_WB_imm        <= EX_MEM_imm;
-            MEM_WB_rd         <= EX_MEM_rd;
-            MEM_WB_RegWrite   <= EX_MEM_RegWrite;
-            MEM_WB_WBSel     <= EX_MEM_WBSel;
+        end else if (pipe_enable && !ex_long_stall) begin
+            if (mem_stall_req) begin
+                // Cycle 1 of load stall: insert bubble, do not write to WB stage
+                MEM_WB_RegWrite  <= 1'b0;
+                MEM_WB_rd        <= 5'b0;
+                MEM_WB_WBSel     <= 2'b0;
+            end else begin
+                MEM_WB_alu_result <= EX_MEM_alu_result;
+                MEM_WB_mem_data   <= mem_read_data;
+                MEM_WB_pc_plus4   <= EX_MEM_pc_plus4;
+                MEM_WB_imm        <= EX_MEM_imm;
+                MEM_WB_rd         <= EX_MEM_rd;
+                MEM_WB_RegWrite   <= EX_MEM_RegWrite;
+                MEM_WB_WBSel     <= EX_MEM_WBSel;
+            end
         end
     end
 
@@ -491,5 +548,18 @@ module cpu_top_pipeline(
                    (ID_EX_rd != 5'b0) &&
                    ((ID_EX_rd == id_rs1) ||
                     (id_uses_rs2 && ID_EX_rd == id_rs2));
+
+    // ============================================================
+    //  Synchronous BRAM Wait: load stalls for one cycle in MEM stage
+    // ============================================================
+    reg mem_wait_q;
+    always @(posedge clk or negedge internal_rst_n) begin
+        if (!internal_rst_n)
+            mem_wait_q <= 1'b0;
+        else if (pipe_enable)
+            mem_wait_q <= mem_stall_req;
+    end
+    
+    assign mem_stall_req = EX_MEM_MemRead & ~mem_wait_q;
 
 endmodule
