@@ -1,6 +1,6 @@
 module imem #(
     parameter DEPTH = 512,
-    parameter INIT_FILE = "inst.txt"
+    parameter INIT_FILE = "batch_test.txt"
 )(
     input         clk,
     input         rst_n,
